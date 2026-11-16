@@ -23,6 +23,41 @@ CHUNK = 1 << 20  # 1 MiB for bulk downloads
 USER_AGENT = "nsd-extract/0.1 (+research pipeline)"
 
 
+class RemoteError(IOError):
+    """Base class for remote-access failures."""
+
+
+class RangeRequestError(RemoteError):
+    """A range request was answered with something we cannot trust.
+
+    Raised for non-206 statuses, mismatched ``Content-Range`` headers, or a
+    body whose length differs from the requested interval.
+    """
+
+
+def _parse_content_range(value: Optional[str]) -> tuple[int, int, Optional[int]]:
+    """Parse ``bytes START-END/TOTAL`` into ``(start, end, total)``.
+
+    ``TOTAL`` may be ``*`` (unknown), in which case ``None`` is returned. A
+    missing or malformed header is rejected rather than trusted.
+    """
+    if not value:
+        raise RangeRequestError("missing Content-Range header on a 206 response")
+    unit, _, spec = value.strip().partition(" ")
+    if unit.lower() != "bytes":
+        raise RangeRequestError(f"unsupported Content-Range unit: {value!r}")
+    span, _, total = spec.partition("/")
+    first, _, last = span.partition("-")
+    try:
+        start, end = int(first), int(last)
+        size = None if total.strip() == "*" else int(total)
+    except ValueError as exc:
+        raise RangeRequestError(f"malformed Content-Range: {value!r}") from exc
+    if start < 0 or end < start:
+        raise RangeRequestError(f"nonsensical Content-Range: {value!r}")
+    return start, end, size
+
+
 # --------------------------------------------------------------------------- #
 # Session handling
 # --------------------------------------------------------------------------- #
@@ -43,11 +78,14 @@ def download(
     force: bool = False,
     session: Optional[requests.Session] = None,
     expected_size: Optional[int] = None,
+    attempts: int = 5,
 ) -> Path:
-    """Download ``url`` to ``dest`` atomically.
+    """Download ``url`` to ``dest`` atomically, resuming after interruptions.
 
-    Writes to ``dest.part`` first and renames only after the full body has been
-    received, so an interrupted download can never masquerade as a valid file.
+    Bytes accumulate in ``dest.part``; each retry continues from the current
+    file size with a ``Range`` request, so a flaky connection costs only the
+    bytes in flight. The rename to ``dest`` happens only after the body is
+    complete, so a truncated file can never look valid.
     """
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -55,27 +93,51 @@ def download(
         if expected_size is None or dest.stat().st_size == expected_size:
             return dest
 
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    if force and tmp.exists():
+        tmp.unlink()
+
     own = session is None
     session = session or new_session()
-    tmp = dest.with_suffix(dest.suffix + ".part")
+    last: Optional[Exception] = None
     try:
-        with session.get(url, stream=True, timeout=120) as r:
-            r.raise_for_status()
-            total = 0
-            with tmp.open("wb") as fh:
-                for chunk in r.iter_content(CHUNK):
-                    if chunk:
-                        fh.write(chunk)
-                        total += len(chunk)
-        if expected_size is not None and total != expected_size:
-            raise IOError(
-                f"size mismatch for {url}: got {total}, expected {expected_size}"
-            )
-        tmp.replace(dest)
+        for attempt in range(attempts):
+            have = tmp.stat().st_size if tmp.exists() else 0
+            if expected_size is not None and have == expected_size:
+                break
+            headers = {"Range": f"bytes={have}-"} if have else {}
+            try:
+                with session.get(url, headers=headers, stream=True,
+                                 timeout=(30, 180)) as r:
+                    r.raise_for_status()
+                    if have and r.status_code != 206:
+                        # Range ignored: start over rather than duplicate bytes.
+                        tmp.unlink()
+                        have = 0
+                        with session.get(url, stream=True, timeout=(30, 180)) as r2:
+                            r2.raise_for_status()
+                            with tmp.open("wb") as fh:
+                                for chunk in r2.iter_content(CHUNK):
+                                    fh.write(chunk)
+                    else:
+                        with tmp.open("ab" if have else "wb") as fh:
+                            for chunk in r.iter_content(CHUNK):
+                                fh.write(chunk)
+                if expected_size is not None and tmp.stat().st_size != expected_size:
+                    raise IOError(
+                        f"size mismatch for {url}: got {tmp.stat().st_size}, "
+                        f"expected {expected_size}"
+                    )
+                tmp.replace(dest)
+                return dest
+            except (requests.RequestException, IOError) as exc:
+                last = exc
+                if attempt < attempts - 1:
+                    time.sleep(2 * (attempt + 1))
+        raise IOError(f"download failed after {attempts} attempts: {last}")
     finally:
         if own:
             session.close()
-    return dest
 
 
 def sha256_file(path: Path, block: int = 1 << 20) -> str:
@@ -213,31 +275,66 @@ class HTTPRangeFile(io.RawIOBase):
 
         start = index * self.block_size
         end = min(start + self.block_size, self.size) - 1
+        expected = end - start + 1
         last_exc: Optional[Exception] = None
         for attempt in range(4):
             try:
-                r = self._session.get(
-                    self.url,
-                    headers={"Range": f"bytes={start}-{end}"},
-                    timeout=self.timeout,
-                )
-                if r.status_code == 416:  # past EOF
+                data = self._fetch_range(start, end, expected)
+                if data is None:  # past EOF (HTTP 416)
                     return b""
-                r.raise_for_status()
-                if r.status_code != 206:
-                    raise IOError(
-                        f"expected HTTP 206 for range request, got {r.status_code}"
-                    )
-                data = r.content
-                self._n_requests += 1
-                self._n_bytes += len(data)
                 self._cache[index] = data
                 self._evict()
                 return data
-            except Exception as exc:  # pragma: no cover - network retry path
+            except Exception as exc:
                 last_exc = exc
-                time.sleep(0.5 * (2**attempt))
-        raise IOError(f"range request failed: {last_exc}")
+                if attempt < 3:
+                    time.sleep(0.5 * (2**attempt))
+        raise RangeRequestError(
+            f"range request {start}-{end} failed after retries: {last_exc}"
+        ) from last_exc
+
+    def _fetch_range(self, start: int, end: int, expected: int) -> Optional[bytes]:
+        """Fetch ``bytes=start-end`` and prove the server honoured it exactly.
+
+        A truncated or ignored range must never be accepted: h5py would then
+        read neighbouring bytes as if they belonged to this block. Every
+        response is therefore checked for status 206, for a ``Content-Range``
+        header covering the requested interval, and for a body of the exact
+        requested length.
+        """
+        r = self._session.get(
+            self.url,
+            headers={"Range": f"bytes={start}-{end}"},
+            timeout=self.timeout,
+        )
+        if r.status_code == 416:  # requested window lies past EOF
+            return None
+        if r.status_code != 206:
+            raise RangeRequestError(
+                f"expected HTTP 206 for bytes={start}-{end}, got {r.status_code}"
+            )
+
+        content_range = r.headers.get("Content-Range")
+        got_start, got_end, total = _parse_content_range(content_range)
+        if got_start != start or got_end != end:
+            raise RangeRequestError(
+                f"Content-Range mismatch: asked {start}-{end}, "
+                f"got {content_range!r}"
+            )
+        if total is not None and total != self.size:
+            raise RangeRequestError(
+                f"server reports total size {total}, expected {self.size}"
+            )
+
+        data = r.content
+        if len(data) != expected:
+            raise RangeRequestError(
+                f"short range body: asked {expected} bytes ({start}-{end}), "
+                f"received {len(data)}"
+            )
+        self._n_requests += 1
+        self._n_bytes += len(data)
+        return data
 
     def _evict(self) -> None:
         while sum(len(v) for v in self._cache.values()) > self.cache_bytes:

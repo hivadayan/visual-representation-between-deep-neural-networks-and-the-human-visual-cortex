@@ -6,9 +6,9 @@ outputs can never be confused with each other.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
-
 S3_BASE = "https://natural-scenes-dataset.s3.amazonaws.com"
 
 # NSD design constants (verified against nsd_expdesign.mat).
@@ -59,6 +59,9 @@ class Config:
     beta_variant: str = "betas_fithrf_GLMdenoise_RR"
     subset: str = "special100"
     beta_scaling: float = 300.0
+    # Optional suffix so a restricted re-run (e.g. one session) writes to its
+    # own processed directory instead of overwriting the full-run outputs.
+    run_suffix: str = ""
 
     # ------------------------------------------------------------------ paths
     @property
@@ -66,12 +69,22 @@ class Config:
         return f"subj{self.subject:02d}"
 
     @property
+    def data_root(self) -> Path:
+        """Where raw inputs and outputs live.
+
+        Defaults to ``<project>/data``. Set ``NSD_DATA_ROOT`` to keep the
+        multi-hundred-megabyte beta caches out of cloud-synced folders.
+        """
+        override = os.environ.get("NSD_DATA_ROOT")
+        return Path(override) if override else self.project_root / "data"
+
+    @property
     def run_tag(self) -> str:
-        return f"{self.subject_tag}_{self.subset}_{self.roi_name.lower()}"
+        return f"{self.subject_tag}_{self.subset}_{self.roi_name.lower()}{self.run_suffix}"
 
     @property
     def raw_dir(self) -> Path:
-        return self.project_root / "data" / "raw"
+        return self.data_root / "raw"
 
     @property
     def metadata_dir(self) -> Path:
@@ -87,7 +100,7 @@ class Config:
 
     @property
     def processed_dir(self) -> Path:
-        return self.project_root / "data" / "processed" / self.run_tag
+        return self.data_root / "processed" / self.run_tag
 
     @property
     def tests_dir(self) -> Path:
