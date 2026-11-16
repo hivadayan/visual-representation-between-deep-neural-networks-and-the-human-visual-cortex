@@ -1,0 +1,355 @@
+"""HTTP access to the public NSD S3 bucket.
+
+Only small metadata files are ever downloaded in full. Betas are read through
+HTTP range requests, either exact slices (NIfTI streaming) or via :mod:`h5py`
+with a seekable file object.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import time
+from collections import OrderedDict
+from pathlib import Path
+from typing import Optional
+
+import requests
+
+from .config import S3_BASE
+
+CHUNK = 1 << 20  # 1 MiB for bulk downloads
+USER_AGENT = "nsd-extract/0.1 (+research pipeline)"
+
+
+class RemoteError(IOError):
+    """Base class for remote-access failures."""
+
+
+class RangeRequestError(RemoteError):
+    """A range request was answered with something we cannot trust.
+
+    Raised for non-206 statuses, mismatched ``Content-Range`` headers, or a
+    body whose length differs from the requested interval.
+    """
+
+
+def _parse_content_range(value: Optional[str]) -> tuple[int, int, Optional[int]]:
+    """Parse ``bytes START-END/TOTAL`` into ``(start, end, total)``.
+
+    ``TOTAL`` may be ``*`` (unknown), in which case ``None`` is returned. A
+    missing or malformed header is rejected rather than trusted.
+    """
+    if not value:
+        raise RangeRequestError("missing Content-Range header on a 206 response")
+    unit, _, spec = value.strip().partition(" ")
+    if unit.lower() != "bytes":
+        raise RangeRequestError(f"unsupported Content-Range unit: {value!r}")
+    span, _, total = spec.partition("/")
+    first, _, last = span.partition("-")
+    try:
+        start, end = int(first), int(last)
+        size = None if total.strip() == "*" else int(total)
+    except ValueError as exc:
+        raise RangeRequestError(f"malformed Content-Range: {value!r}") from exc
+    if start < 0 or end < start:
+        raise RangeRequestError(f"nonsensical Content-Range: {value!r}")
+    return start, end, size
+
+
+# --------------------------------------------------------------------------- #
+# Session handling
+# --------------------------------------------------------------------------- #
+def new_session() -> requests.Session:
+    """Return a keep-alive session with a descriptive user agent."""
+    s = requests.Session()
+    s.headers.update({"User-Agent": USER_AGENT})
+    return s
+
+
+# --------------------------------------------------------------------------- #
+# Small-file downloads
+# --------------------------------------------------------------------------- #
+def download(
+    url: str,
+    dest: Path,
+    *,
+    force: bool = False,
+    session: Optional[requests.Session] = None,
+    expected_size: Optional[int] = None,
+    attempts: int = 5,
+) -> Path:
+    """Download ``url`` to ``dest`` atomically, resuming after interruptions.
+
+    Bytes accumulate in ``dest.part``; each retry continues from the current
+    file size with a ``Range`` request, so a flaky connection costs only the
+    bytes in flight. The rename to ``dest`` happens only after the body is
+    complete, so a truncated file can never look valid.
+    """
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists() and not force:
+        if expected_size is None or dest.stat().st_size == expected_size:
+            return dest
+
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    if force and tmp.exists():
+        tmp.unlink()
+
+    own = session is None
+    session = session or new_session()
+    last: Optional[Exception] = None
+    try:
+        for attempt in range(attempts):
+            have = tmp.stat().st_size if tmp.exists() else 0
+            if expected_size is not None and have == expected_size:
+                break
+            headers = {"Range": f"bytes={have}-"} if have else {}
+            try:
+                with session.get(url, headers=headers, stream=True,
+                                 timeout=(30, 180)) as r:
+                    r.raise_for_status()
+                    if have and r.status_code != 206:
+                        # Range ignored: start over rather than duplicate bytes.
+                        tmp.unlink()
+                        have = 0
+                        with session.get(url, stream=True, timeout=(30, 180)) as r2:
+                            r2.raise_for_status()
+                            with tmp.open("wb") as fh:
+                                for chunk in r2.iter_content(CHUNK):
+                                    fh.write(chunk)
+                    else:
+                        with tmp.open("ab" if have else "wb") as fh:
+                            for chunk in r.iter_content(CHUNK):
+                                fh.write(chunk)
+                if expected_size is not None and tmp.stat().st_size != expected_size:
+                    raise IOError(
+                        f"size mismatch for {url}: got {tmp.stat().st_size}, "
+                        f"expected {expected_size}"
+                    )
+                tmp.replace(dest)
+                return dest
+            except (requests.RequestException, IOError) as exc:
+                last = exc
+                if attempt < attempts - 1:
+                    time.sleep(2 * (attempt + 1))
+        raise IOError(f"download failed after {attempts} attempts: {last}")
+    finally:
+        if own:
+            session.close()
+
+
+def sha256_file(path: Path, block: int = 1 << 20) -> str:
+    h = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        while True:
+            buf = fh.read(block)
+            if not buf:
+                break
+            h.update(buf)
+    return h.hexdigest()
+
+
+def head_size(url: str, session: Optional[requests.Session] = None) -> int:
+    """Return Content-Length for ``url`` (HEAD, with a Range fallback)."""
+    own = session is None
+    session = session or new_session()
+    try:
+        r = session.head(url, timeout=60, allow_redirects=True)
+        if r.status_code == 200 and "Content-Length" in r.headers:
+            return int(r.headers["Content-Length"])
+        r = session.get(url, headers={"Range": "bytes=0-0"}, timeout=60)
+        r.raise_for_status()
+        return int(r.headers["Content-Range"].split("/")[-1])
+    finally:
+        if own:
+            session.close()
+
+
+# --------------------------------------------------------------------------- #
+# Seekable HTTP file for h5py
+# --------------------------------------------------------------------------- #
+class HTTPRangeFile(io.RawIOBase):
+    """Read-only seekable file backed by HTTP range requests.
+
+    h5py's ``fileobj`` driver performs many small reads. To keep the number of
+    network round trips low, reads are served from aligned blocks kept in a
+    bounded LRU cache. Every block fetch is a single ``Range`` request on a
+    keep-alive connection.
+    """
+
+    def __init__(
+        self,
+        url: str,
+        *,
+        block_size: int = 16 * 1024,
+        cache_bytes: int = 96 * 1024 * 1024,
+        session: Optional[requests.Session] = None,
+        timeout: int = 120,
+    ) -> None:
+        super().__init__()
+        self.url = url
+        self.block_size = int(block_size)
+        self.cache_bytes = int(cache_bytes)
+        self.timeout = timeout
+        self._session = session or new_session()
+        self._owns_session = session is None
+        self._size: Optional[int] = None
+        self._pos = 0
+        self._cache: "OrderedDict[int, bytes]" = OrderedDict()
+        self._n_requests = 0
+        self._n_bytes = 0
+
+    # -- info -------------------------------------------------------------
+    @property
+    def size(self) -> int:
+        if self._size is None:
+            self._size = head_size(self.url, session=self._session)
+        return self._size
+
+    @property
+    def stats(self) -> dict:
+        return {"requests": self._n_requests, "bytes": self._n_bytes}
+
+    # -- io.RawIOBase -----------------------------------------------------
+    def readable(self) -> bool:  # noqa: D102
+        return True
+
+    def seekable(self) -> bool:  # noqa: D102
+        return True
+
+    def writable(self) -> bool:  # noqa: D102
+        return False
+
+    def tell(self) -> int:  # noqa: D102
+        return self._pos
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:  # noqa: D102
+        if whence == io.SEEK_SET:
+            pos = offset
+        elif whence == io.SEEK_CUR:
+            pos = self._pos + offset
+        elif whence == io.SEEK_END:
+            pos = self.size + offset
+        else:
+            raise ValueError(f"invalid whence: {whence}")
+        if pos < 0:
+            raise ValueError("negative seek position")
+        self._pos = pos
+        return self._pos
+
+    def readinto(self, b) -> int:  # noqa: D102
+        data = self.read(len(b))
+        b[: len(data)] = data
+        return len(data)
+
+    def read(self, n: int = -1) -> bytes:  # noqa: D102
+        if n is None or n < 0:
+            n = self.size - self._pos
+        if n == 0 or self._pos >= self.size:
+            return b""
+        end = min(self._pos + n, self.size)
+        out = bytearray()
+        while self._pos < end:
+            block_idx, block_off = divmod(self._pos, self.block_size)
+            block = self._get_block(block_idx)
+            take = min(self.block_size - block_off, end - self._pos)
+            out += block[block_off : block_off + take]
+            self._pos += take
+        return bytes(out)
+
+    def close(self) -> None:  # noqa: D102
+        if not self.closed:
+            self._cache.clear()
+            if self._owns_session:
+                self._session.close()
+        super().close()
+
+    # -- internals --------------------------------------------------------
+    def _get_block(self, index: int) -> bytes:
+        cached = self._cache.get(index)
+        if cached is not None:
+            self._cache.move_to_end(index)
+            return cached
+
+        start = index * self.block_size
+        end = min(start + self.block_size, self.size) - 1
+        expected = end - start + 1
+        last_exc: Optional[Exception] = None
+        for attempt in range(4):
+            try:
+                data = self._fetch_range(start, end, expected)
+                if data is None:  # past EOF (HTTP 416)
+                    return b""
+                self._cache[index] = data
+                self._evict()
+                return data
+            except Exception as exc:
+                last_exc = exc
+                if attempt < 3:
+                    time.sleep(0.5 * (2**attempt))
+        raise RangeRequestError(
+            f"range request {start}-{end} failed after retries: {last_exc}"
+        ) from last_exc
+
+    def _fetch_range(self, start: int, end: int, expected: int) -> Optional[bytes]:
+        """Fetch ``bytes=start-end`` and prove the server honoured it exactly.
+
+        A truncated or ignored range must never be accepted: h5py would then
+        read neighbouring bytes as if they belonged to this block. Every
+        response is therefore checked for status 206, for a ``Content-Range``
+        header covering the requested interval, and for a body of the exact
+        requested length.
+        """
+        r = self._session.get(
+            self.url,
+            headers={"Range": f"bytes={start}-{end}"},
+            timeout=self.timeout,
+        )
+        if r.status_code == 416:  # requested window lies past EOF
+            return None
+        if r.status_code != 206:
+            raise RangeRequestError(
+                f"expected HTTP 206 for bytes={start}-{end}, got {r.status_code}"
+            )
+
+        content_range = r.headers.get("Content-Range")
+        got_start, got_end, total = _parse_content_range(content_range)
+        if got_start != start or got_end != end:
+            raise RangeRequestError(
+                f"Content-Range mismatch: asked {start}-{end}, "
+                f"got {content_range!r}"
+            )
+        if total is not None and total != self.size:
+            raise RangeRequestError(
+                f"server reports total size {total}, expected {self.size}"
+            )
+
+        data = r.content
+        if len(data) != expected:
+            raise RangeRequestError(
+                f"short range body: asked {expected} bytes ({start}-{end}), "
+                f"received {len(data)}"
+            )
+        self._n_requests += 1
+        self._n_bytes += len(data)
+        return data
+
+    def _evict(self) -> None:
+        while sum(len(v) for v in self._cache.values()) > self.cache_bytes:
+            self._cache.popitem(last=False)
+
+
+# --------------------------------------------------------------------------- #
+# Source manifest
+# --------------------------------------------------------------------------- #
+def write_source_manifest(entries: list[dict], dest: Path) -> None:
+    dest = Path(dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "s3_base": S3_BASE,
+        "files": entries,
+    }
+    dest.write_text(json.dumps(payload, indent=2), encoding="utf-8")

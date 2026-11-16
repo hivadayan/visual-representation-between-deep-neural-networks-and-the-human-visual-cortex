@@ -1,0 +1,19 @@
+# Data (raw downloads, caches, processed outputs) never belongs in git.
+data/
+*.npy
+*.npz
+*.nii
+*.nii.gz
+*.hdf5
+*.h5
+*.mat
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
