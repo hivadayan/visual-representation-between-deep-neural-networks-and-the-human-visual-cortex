@@ -18,6 +18,7 @@ Stored betas are int16 in units of 1/300 percent signal change; see
 from __future__ import annotations
 
 import struct
+import time
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,7 +28,7 @@ import numpy as np
 import requests
 
 from .config import Config
-from .io_remote import HTTPRangeFile, new_session
+from .io_remote import HTTPRangeFile, _parse_content_range, new_session
 
 # NSD func1pt8mm grid: 81 x 104 x 83 voxels at 1.8 mm.
 SPATIAL_SHAPE = (81, 104, 83)
@@ -40,6 +41,19 @@ class BetaReadError(IOError):
 
 class InsufficientPrefix(BetaReadError):
     """The cached compressed prefix does not reach the requested volume."""
+
+
+def _parse_unsatisfied_range(value: Optional[str]) -> Optional[int]:
+    """Parse an HTTP 416 ``Content-Range: bytes */TOTAL`` header."""
+    if not value:
+        return None
+    unit, sep, spec = value.strip().partition(" ")
+    if unit.lower() != "bytes" or not sep or not spec.startswith("*/"):
+        return None
+    try:
+        return int(spec[2:])
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True)
@@ -95,16 +109,109 @@ def prefix_target(header: NiftiHeader, last_volume: int) -> int:
     return int(raw * COMPRESSION_ESTIMATE) + (2 << 20)
 
 
-def _content_range_end(value: Optional[str]) -> Optional[int]:
-    """Return the last byte index from a ``Content-Range`` header, if parseable."""
-    if not value or "/" not in value:
-        return None
-    span = value.split(" ", 1)[-1].split("/")[0]
-    _, _, last = span.partition("-")
-    try:
-        return int(last)
-    except ValueError:
-        return None
+def _fetch_prefix_chunk(
+    session: requests.Session,
+    url: str,
+    start: int,
+    end: int,
+    *,
+    total_size: Optional[int] = None,
+    attempts: int = 4,
+    timeout: int = 600,
+) -> tuple[bytes, int, Optional[int]]:
+    """Fetch ``bytes=start-end`` and prove the server honoured the request.
+
+    Returns ``(body, last_byte, total)``. ``last_byte`` may be lower than
+    ``end`` only when the server also reports that the file ends there, which
+    is a legitimate EOF and is signalled to the caller. Anything else - a
+    different start, a stop before EOF, an inconsistent total, or a body that
+    does not match the interval - raises :class:`BetaReadError`.
+    """
+    last_exc: Optional[Exception] = None
+    for attempt in range(attempts):
+        try:
+            r = session.get(
+                url, headers={"Range": f"bytes={start}-{end}"}, timeout=timeout
+            )
+            if r.status_code == 416:
+                # A 416 is only an EOF when the request starts at or past the
+                # real end of the file. Without a known size, the server's
+                # ``bytes */TOTAL`` header supplies the evidence; never treat
+                # an unexplained 416 as a successful empty read.
+                if total_size is not None and start >= total_size:
+                    return b"", start - 1, total_size
+                reported_total = _parse_unsatisfied_range(
+                    r.headers.get("Content-Range")
+                )
+                if reported_total is not None:
+                    if total_size is not None and reported_total != total_size:
+                        raise BetaReadError(
+                            f"server reports {reported_total} bytes, expected "
+                            f"{total_size} on HTTP 416"
+                        )
+                    if start >= reported_total:
+                        return b"", start - 1, reported_total
+                raise BetaReadError(
+                    f"unexpected HTTP 416 for bytes={start}-{end} "
+                    f"(known size {total_size})"
+                )
+            if r.status_code != 206:
+                raise BetaReadError(
+                    f"range {start}-{end} returned HTTP {r.status_code}"
+                )
+
+            got_start, got_end, total = _parse_content_range(
+                r.headers.get("Content-Range")
+            )
+            if got_start != start:
+                raise BetaReadError(
+                    f"Content-Range starts at {got_start}, asked {start}"
+                )
+            if got_end > end:
+                raise BetaReadError(
+                    f"Content-Range ends at {got_end}, asked at most {end}"
+                )
+            if total is not None:
+                if total_size is not None and total != total_size:
+                    raise BetaReadError(
+                        f"server reports {total} bytes, expected {total_size}"
+                    )
+                if got_end >= total:
+                    raise BetaReadError(
+                        f"Content-Range end {got_end} is beyond file size {total}"
+                    )
+
+            body = r.content
+            expected = got_end - got_start + 1
+            if len(body) != expected:
+                raise BetaReadError(
+                    f"short range body for {start}-{got_end}: "
+                    f"{len(body)} != {expected}"
+                )
+
+            if got_end < end:
+                # The server stopped early. That is only acceptable if it also
+                # says this is the end of the file; otherwise bytes are missing.
+                if total is None:
+                    raise BetaReadError(
+                        f"range stopped at {got_end} before {end} and the "
+                        f"total size is unknown"
+                    )
+                if got_end != total - 1:
+                    raise BetaReadError(
+                        f"range stopped at {got_end}, before EOF {total - 1} "
+                        f"and before the requested end {end}"
+                    )
+            return body, got_end, total
+        except BetaReadError:
+            raise
+        except Exception as exc:  # network errors are worth retrying
+            last_exc = exc
+            if attempt < attempts - 1:
+                time.sleep(0.5 * (2**attempt))
+    raise BetaReadError(
+        f"range {start}-{end} failed after {attempts} attempts: {last_exc}"
+    ) from last_exc
 
 
 def ensure_prefix(
@@ -115,44 +222,53 @@ def ensure_prefix(
     session: Optional[requests.Session] = None,
     chunk: int = 32 << 20,
     total_size: Optional[int] = None,
+    attempts: int = 4,
 ) -> int:
-    """Grow ``part_path`` to ``target_bytes`` using resumable range requests."""
+    """Grow ``part_path`` to ``target_bytes`` using resumable range requests.
+
+    Every response is validated against the request (status, ``Content-Range``
+    start/end, total size, and body length). A short body is rejected unless
+    the server also reports the end of the file, in which case the prefix is
+    simply complete and the loop stops.
+    """
     part_path = Path(part_path)
     part_path.parent.mkdir(parents=True, exist_ok=True)
-    have = part_path.stat().st_size if part_path.exists() else 0
     if total_size is not None:
-        target_bytes = min(target_bytes, total_size)
+        target_bytes = min(int(target_bytes), int(total_size))
+    have = part_path.stat().st_size if part_path.exists() else 0
     if have >= target_bytes:
         return have
 
     own = session is None
     session = session or new_session()
+    known_total = total_size
     try:
         with part_path.open("ab") as fh:
             while have < target_bytes:
                 end = min(target_bytes, have + chunk) - 1
-                r = session.get(
-                    url, headers={"Range": f"bytes={have}-{end}"}, timeout=600
+                if known_total is not None:
+                    end = min(end, known_total - 1)
+                if end < have:  # already at EOF
+                    break
+
+                body, got_end, total = _fetch_prefix_chunk(
+                    session, url, have, end,
+                    total_size=known_total, attempts=attempts,
                 )
-                if r.status_code != 206:
-                    raise BetaReadError(
-                        f"range {have}-{end} returned HTTP {r.status_code}"
-                    )
-                data = r.content
-                expected = end - have + 1
-                if len(data) != expected:
-                    # A shorter body is only acceptable when the server also
-                    # signals that the file ends early (we hit EOF).
-                    if _content_range_end(r.headers.get("Content-Range")) == have + len(data) - 1:
-                        fh.write(data)
-                        have += len(data)
-                        break
-                    raise BetaReadError(
-                        f"short range body for {have}-{end}: "
-                        f"{len(data)} != {expected}"
-                    )
-                fh.write(data)
-                have += len(data)
+                if total is not None:
+                    if known_total is None:
+                        known_total = total
+                    elif total != known_total:
+                        raise BetaReadError(
+                            f"file size changed during download: {known_total} "
+                            f"-> {total}"
+                        )
+                if not body:  # 416 at EOF
+                    break
+                fh.write(body)
+                have += len(body)
+                if got_end < end:  # server reported EOF: prefix is complete
+                    break
     finally:
         if own:
             session.close()

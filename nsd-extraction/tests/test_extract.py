@@ -7,8 +7,14 @@ import pandas as pd
 import pytest
 
 from nsd_extract.config import Config
-from nsd_extract.extract import extract_session
+from nsd_extract.extract import cache_paths, extract_session
 from nsd_extract import pipeline
+from nsd_extract.roi import SpatialGridError
+
+AFFINE = np.array([[1.8, 0, 0, -72.0],
+                   [0, 1.8, 0, -92.7],
+                   [0, 0, 1.8, -73.8],
+                   [0, 0, 0, 1.0]])
 
 
 @pytest.fixture
@@ -63,6 +69,58 @@ def test_different_volumes_invalidate_cache(cfg, range_server, nifti_gz, monkeyp
     extract_session(cfg, 1, [1], _mask(), verbose=False)
     out = extract_session(cfg, 1, [4], _mask(), verbose=False)
     np.testing.assert_array_equal(out, vols[[4]][:, _mask()])
+
+
+def test_cache_rejects_structurally_bad_array(cfg, range_server, nifti_gz, monkeypatch):
+    """A cache whose array shape no longer matches must be re-extracted."""
+    vols = _volumes()
+    url, set_payload, _ = range_server
+    set_payload(nifti_gz(vols))
+    monkeypatch.setattr(Config, "betas_nifti_url", lambda self, session: url)
+
+    expected = extract_session(cfg, 1, [2, 5], _mask(), verbose=False)
+    cache, _ = cache_paths(cfg, 1)
+    with np.load(cache, allow_pickle=False) as npz:
+        meta = npz["meta"]
+    np.savez_compressed(cache, raw=np.zeros((3, 3), dtype=np.int16), meta=meta)
+
+    again = extract_session(cfg, 1, [2, 5], _mask(), verbose=False)
+    np.testing.assert_array_equal(again, expected)
+
+
+def test_extract_rejects_grid_mismatch(cfg, range_server, nifti_gz, monkeypatch):
+    vols = _volumes()
+    url, set_payload, _ = range_server
+    set_payload(nifti_gz(vols))
+    monkeypatch.setattr(Config, "betas_nifti_url", lambda self, session: url)
+
+    good = ((81, 104, 83), AFFINE)
+    extract_session(cfg, 1, [2], _mask(), expected_grid=good, verbose=False)
+
+    shifted = AFFINE.copy()
+    shifted[0, 3] += 1.8
+    with pytest.raises(SpatialGridError, match="affine"):
+        extract_session(cfg, 1, [2], _mask(),
+                        expected_grid=((81, 104, 83), shifted), verbose=False)
+
+
+def test_session_grid_check_covers_every_session(cfg, nifti_gz):
+    from nsd_extract.extract import cache_paths
+    from nsd_extract.pipeline import _check_session_grids
+
+    cfg.cache_dir.mkdir(parents=True, exist_ok=True)
+    for session in (2, 5):
+        _, part = cache_paths(cfg, session)
+        part.write_bytes(nifti_gz(_volumes(2)))
+
+    trials = pd.DataFrame({"session": [2, 5]})
+    detail = _check_session_grids(cfg, trials, (81, 104, 83), AFFINE)
+    assert "2 session" in detail
+
+    shifted = AFFINE.copy()
+    shifted[2, 3] += 1.8
+    with pytest.raises(SpatialGridError, match="affine"):
+        _check_session_grids(cfg, trials, (81, 104, 83), shifted)
 
 
 def test_trial_assembly_preserves_frame_order(monkeypatch):

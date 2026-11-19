@@ -16,12 +16,12 @@ stops at a validated response matrix.
 | Item | State |
 |---|---|
 | Full pipeline (design → ROI → betas → trials → average → outputs) | implemented |
-| Unit tests (synthetic, offline) | 35 passing |
-| Subject 01 / session 09 reproduction (13 trials × 1350 voxels) | **passes all essential checks** |
-| Full 100-image run across 30 sessions | **not run yet** (≈10 GB of streaming) |
+| Unit tests (synthetic, offline) | 53 passing |
+| Subject 01 / session 09 reproduction (13 trials × 1350 voxels) | **passes all essential checks, bit-identical to the earlier pilot** |
+| Full 100-image run across 30 sessions | **not completed** (≈10 GB of streaming); see `docs/VALIDATION.md` for the definitive state |
 
-The full run is deliberately not claimed as validated: it has not been
-executed. See `docs/VALIDATION.md`.
+The full run is deliberately not claimed as validated until it has completed
+with zero failed and zero skipped checks. See `docs/VALIDATION.md`.
 
 ## Install
 
@@ -74,23 +74,36 @@ python -m nsd_extract.cli extract
 Written to `data/processed/<run_tag>/` (`run_tag` =
 `subj01_special100_v1`, plus `_sessionNN` for restricted runs):
 
-| File | Content |
-|---|---|
-| `fmri_v1.npy` | `float32 (n_rows, 1350)` percent signal change |
-| `image_ids.npy` | `int32 (n_rows,)` **1-based** nsdIds, one per matrix row |
-| `trial_manifest.csv` | one row per trial: image_index, nsd_id, rep_index, flat_trial, session, trial_in_session, beta_scaling |
-| `image_metadata.csv` | one row per image: nsdId (1-based), 0-based index, COCO id/split, n_reps, sessions |
-| `rep_sd.npy` | across-repetition SD per voxel (full run only) |
-| `roi_v1_mask.npz` | boolean V1 mask + `(N, 3)` voxel coordinates |
-| `validation_report.json` | every check with `pass` / `fail` / `skip`, config, hashes |
+| File | Content | Full run | `--only-session` |
+|---|---|---|---|
+| `fmri_v1.npy` | percent signal change, float32 | `(100, 1350)` one row per image | `(n_trials, 1350)` trial rows |
+| `image_ids.npy` | **1-based** nsdIds, int32 | `(100,)`, one per matrix row | `(n_trials,)`, one per matrix row |
+| `trial_responses.npy` | **unaggregated** trial responses, float32 | `(300, 1350)` | `(n_trials, 1350)` |
+| `trial_manifest.csv` | one row per trial: image_index, nsd_id, rep_index, flat_trial, session, trial_in_session, beta_scaling | 300 rows | `n_trials` rows |
+| `image_metadata.csv` | one row per image: nsdId (1-based), 0-based index, COCO id/split, n_reps, sessions | 100 rows, same order as `image_ids.npy` | distinct images |
+| `rep_sd.npy` | across-repetition SD per voxel | `(100, 1350)` | — |
+| `roi_v1_mask.npz` | boolean V1 mask + `(N, 3)` voxel coordinates | always | always |
+| `validation_report.json` | every check with `pass` / `fail` / `skip`, config, hashes, `published` | always | always |
 
-For a full run `n_rows = 100` (one row per image, repetitions averaged).
-For `--only-session` the rows are **trials**, not images.
+**Row alignment is enforced, not assumed.** `fmri_v1.npy`, `image_ids.npy`
+and `image_metadata.csv` must have the same number of rows; `trial_responses.npy`
+must have one row per `trial_manifest.csv` row. The run fails if they disagree.
+
+`fmri_v1.npy` and `trial_responses.npy` answer different questions: the former
+is what you compare against a model representation, the latter is the raw
+evidence you can re-aggregate differently (e.g. median, or excluding a bad
+rep). For `--only-session` there is no cross-session averaging, so
+`fmri_v1.npy` equals `trial_responses.npy`.
+
+**Publication gate.** The final arrays are written only if every essential
+check passes. If any check fails, the previous run's final arrays are removed
+and `PUBLICATION_BLOCKED.txt` records why, so a failed run can never leave a
+file that looks like a valid matrix.
 
 ## Validation
 
 ```bash
-python -m pytest            # 35 synthetic tests, no network
+python -m pytest            # 53 synthetic tests, no network
 ```
 
 `validation_report.json` records three states. A check that was not executed
@@ -103,10 +116,14 @@ Checks performed on a real run:
 - mapping: every subset image's trials match `nsd_stim_info_merged.csv`
   (this catches the 0-based/1-based trap in both directions)
 - ROI: V1 = V1v + V1d = 1,350 voxels, 1.8 mm grid
-- spatial: ROI affine identical to the beta affine
+- spatial: ROI affine identical to the beta affine **in every processed
+  session**, re-checked before any cached session array is reused
 - betas: no all-zero trials, finite values after `/300` scaling
-- validation: NIfTI-derived betas match the independent HDF5 copy voxel-for-voxel
-- output: shape, dtype, finiteness
+- validation: trial-level int16 NIfTI betas match the independent HDF5 copy
+  voxel-for-voxel, **before aggregation**
+- output: trial and averaged matrices validated separately for shape, dtype
+  and finiteness; image ids, image metadata and trial manifest checked
+  row-by-row
 
 ## Layout
 

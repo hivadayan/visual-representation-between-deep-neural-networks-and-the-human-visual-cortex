@@ -61,6 +61,27 @@ def test_rejects_server_that_ignores_range(range_server):
             fh.read(1024)
 
 
+def test_unexpected_416_inside_file_is_rejected(range_server):
+    """A 416 for a block inside a known file must never look like EOF."""
+    url, set_payload, set_mode = range_server
+    set_payload(b"q" * 5000)
+    set_mode("forbidden_416")
+    with HTTPRangeFile(url, block_size=1024) as fh:
+        with pytest.raises(RangeRequestError, match="unexpected HTTP 416"):
+            fh.read(64)
+        # The position must not advance as though bytes had been read.
+        assert fh.tell() == 0
+
+
+def test_416_past_eof_is_an_empty_read(range_server):
+    url, set_payload, set_mode = range_server
+    set_payload(b"w" * 3000)
+    set_mode("forbidden_416")
+    with HTTPRangeFile(url, block_size=1024) as fh:
+        fh.seek(fh.size)          # genuinely past EOF
+        assert fh.read(64) == b""
+
+
 def test_parse_content_range():
     assert _parse_content_range("bytes 0-99/1000") == (0, 99, 1000)
     assert _parse_content_range("bytes 5-9/*") == (5, 9, None)

@@ -255,6 +255,12 @@ class HTTPRangeFile(io.RawIOBase):
             block_idx, block_off = divmod(self._pos, self.block_size)
             block = self._get_block(block_idx)
             take = min(self.block_size - block_off, end - self._pos)
+            if len(block) < block_off + take:
+                # Never advance the position as though bytes were read.
+                raise RangeRequestError(
+                    f"block {block_idx} has {len(block)} bytes, needed "
+                    f"{block_off + take} for offset {self._pos}"
+                )
             out += block[block_off : block_off + take]
             self._pos += take
         return bytes(out)
@@ -276,12 +282,28 @@ class HTTPRangeFile(io.RawIOBase):
         start = index * self.block_size
         end = min(start + self.block_size, self.size) - 1
         expected = end - start + 1
+        if expected <= 0:
+            # Callers only ask for blocks that start inside the file; an empty
+            # block here means the position was advanced past EOF.
+            raise RangeRequestError(
+                f"block {index} starts at {start}, beyond file size {self.size}"
+            )
         last_exc: Optional[Exception] = None
         for attempt in range(4):
             try:
                 data = self._fetch_range(start, end, expected)
-                if data is None:  # past EOF (HTTP 416)
-                    return b""
+                if data is None:
+                    # Only _fetch_range may return None, and only when the
+                    # request genuinely starts at or past EOF. That cannot
+                    # happen for a block that read() decided to fetch.
+                    raise RangeRequestError(
+                        f"server reported EOF (416) for bytes={start}-{end} "
+                        f"inside a file of {self.size} bytes"
+                    )
+                if len(data) != expected:
+                    raise RangeRequestError(
+                        f"block {index}: expected {expected} bytes, got {len(data)}"
+                    )
                 self._cache[index] = data
                 self._evict()
                 return data
@@ -307,8 +329,14 @@ class HTTPRangeFile(io.RawIOBase):
             headers={"Range": f"bytes={start}-{end}"},
             timeout=self.timeout,
         )
-        if r.status_code == 416:  # requested window lies past EOF
-            return None
+        if r.status_code == 416:
+            if start >= self.size:
+                # Legitimately past EOF: the caller asked beyond the file.
+                return None
+            raise RangeRequestError(
+                f"unexpected HTTP 416 for bytes={start}-{end} inside a file "
+                f"of {self.size} bytes"
+            )
         if r.status_code != 206:
             raise RangeRequestError(
                 f"expected HTTP 206 for bytes={start}-{end}, got {r.status_code}"

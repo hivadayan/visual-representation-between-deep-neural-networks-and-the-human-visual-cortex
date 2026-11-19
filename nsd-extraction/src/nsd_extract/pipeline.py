@@ -120,6 +120,7 @@ def extract_trials(
     trials: pd.DataFrame,
     mask: np.ndarray,
     *,
+    expected_grid: tuple[tuple[int, ...], np.ndarray] | None = None,
     force: bool = False,
     verbose: bool = True,
 ) -> np.ndarray:
@@ -128,7 +129,8 @@ def extract_trials(
     raw = np.zeros((len(trials), n_vox), dtype=np.int16)
     for session, group in trials.groupby("session", sort=True):
         volumes = group["trial_in_session"].tolist()
-        block = extract_session(cfg, int(session), volumes, mask, force=force,
+        block = extract_session(cfg, int(session), volumes, mask,
+                                expected_grid=expected_grid, force=force,
                                 verbose=verbose)
         lookup = {int(v): i for i, v in enumerate(volumes)}
         for row, (_, rec) in zip(group.index, group.iterrows()):
@@ -212,7 +214,8 @@ def run(
     if verbose:
         print(f"[2/5] extracting {len(trials)} trials from "
               f"{trials['session'].nunique()} session(s)")
-    raw = extract_trials(cfg, trials, mask, force=force, verbose=verbose)
+    raw = extract_trials(cfg, trials, mask, expected_grid=(atlas_shape, atlas_affine),
+                         force=force, verbose=verbose)
 
     header = read_header_from_prefix(cache_paths(cfg, int(trials["session"].iloc[0]))[1])
     run_check(
@@ -220,6 +223,11 @@ def run(
         "spatial: ROI affine == beta affine",
         lambda: assert_same_grid(atlas_shape, atlas_affine, header.shape,
                                  header.affine, labels=("atlas", "betas")) or "identical",
+    )
+    run_check(
+        report,
+        "spatial: ROI grid matches every processed session",
+        lambda: _check_session_grids(cfg, trials, atlas_shape, atlas_affine),
     )
     run_check(
         report,
@@ -237,9 +245,15 @@ def run(
               lambda: _finite(data))
 
     # ------------------------------------------------------------ aggregate
-    if only_session is None:
+    trial_data = data  # (n_trials, n_voxels) percent signal change
+    # Image-level outputs only exist when repetitions were actually combined.
+    # ``method='none'`` and session-restricted runs keep one row per trial,
+    # including one id per trial - just like the original behaviour.
+    image_level = only_session is None and method != "none"
+    if image_level:
         matrix, rep_sd, counts = aggregate_repetitions(
-            data, trials.reset_index(drop=True), n_images=len(special), method=method
+            trial_data, trials.reset_index(drop=True), n_images=len(special),
+            method=method,
         )
         run_check(
             report,
@@ -248,16 +262,17 @@ def run(
                     f"reps {np.unique(counts).tolist()}",
         )
     else:
-        matrix, rep_sd = data, None
-        report.add(
-            "aggregate: repetitions averaged",
-            "skip",
-            f"restricted to session {only_session}: "
-            f"{len(trials)} trials, no cross-session averaging",
-        )
+        matrix, rep_sd = trial_data, None
+        if only_session is None:
+            reason = (f"method={method}: all {len(trials)} trial rows kept, "
+                      f"no image-level matrix")
+        else:
+            reason = (f"restricted to session {only_session}: "
+                      f"{len(trials)} trials, no cross-session averaging")
+        report.add("aggregate: repetitions averaged", "skip", reason)
 
-    return _finish(cfg, report, trials, matrix, rep_sd, raw, mask, vox,
-                   header, only_session, method, network_check, stim_info, atlas)
+    return _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask,
+                   vox, only_session, method, network_check, stim_info, atlas)
 
 
 # --------------------------------------------------------------------------- #
@@ -299,17 +314,44 @@ def _finite(data: np.ndarray) -> str:
     return "0 NaN, 0 Inf"
 
 
+
+# --------------------------------------------------------------------------- #
+# Spatial checks across sessions
+# --------------------------------------------------------------------------- #
+def _check_session_grids(cfg, trials, atlas_shape, atlas_affine) -> str:
+    """Every processed session must share the atlas voxel grid."""
+    sessions = sorted(int(s) for s in trials["session"].unique())
+    for session in sessions:
+        _, part = cache_paths(cfg, session)
+        if not part.exists():
+            raise FileNotFoundError(
+                f"no cached beta prefix for session {session}; cannot verify grid"
+            )
+        header = read_header_from_prefix(part)
+        assert_same_grid(
+            atlas_shape, atlas_affine, header.shape, header.affine,
+            labels=("atlas", f"session{session:02d}"),
+        )
+    return f"{len(sessions)} session(s) share the atlas grid"
+
+
 # --------------------------------------------------------------------------- #
 # Output writing + report
 # --------------------------------------------------------------------------- #
-def _finish(cfg, report, trials, matrix, rep_sd, raw, mask, vox, header,
-            only_session, method, network_check, stim_info, atlas) -> dict:
-    from dataclasses import asdict
+# Files that together form a publishable dataset. They are written only when
+# every essential check passed, so a failed run can never leave arrays that
+# look like a valid matrix.
+FINAL_DATASETS = (
+    "fmri_v1.npy",
+    "image_ids.npy",
+    "image_metadata.csv",
+    "trial_responses.npy",
+    "rep_sd.npy",
+)
 
-    out = cfg.processed_dir
-    out.mkdir(parents=True, exist_ok=True)
 
-    manifest = pd.DataFrame({
+def _trial_manifest(cfg, trials) -> pd.DataFrame:
+    return pd.DataFrame({
         "subject": cfg.subject,
         "row_index": np.arange(len(trials)),
         "image_index": trials["image_index"].to_numpy(),
@@ -320,29 +362,143 @@ def _finish(cfg, report, trials, matrix, rep_sd, raw, mask, vox, header,
         "trial_in_session": trials["trial_in_session"].to_numpy(),
         "beta_scaling": cfg.beta_scaling,
     })
-    manifest.to_csv(cfg.trial_manifest_csv, index=False)
 
-    ids = trials["nsd_id"].to_numpy(dtype=np.int32)
-    np.save(cfg.image_ids_npy, ids)
 
-    meta = image_metadata_frame(trials, stim_info, np.asarray(pd.unique(ids)))
-    meta.to_csv(cfg.image_metadata_csv, index=False)
+def _check_trial_manifest(trials, manifest, trial_data) -> str:
+    if not (len(manifest) == len(trial_data) == len(trials)):
+        raise AssertionError(
+            f"manifest {len(manifest)}, responses {len(trial_data)}, "
+            f"trials {len(trials)}"
+        )
+    if not np.array_equal(manifest["row_index"].to_numpy(), np.arange(len(trials))):
+        raise AssertionError("manifest row_index is not 0..n-1")
+    for col in ("nsd_id", "image_index", "rep_index", "flat_trial",
+                "session", "trial_in_session"):
+        if not np.array_equal(manifest[col].to_numpy(), trials[col].to_numpy()):
+            raise AssertionError(f"manifest column {col} does not match trials")
+    return f"{len(manifest)} trial rows agree with trial responses"
 
+
+def _check_image_ids(trials, image_ids, matrix, image_level) -> str:
+    ids = np.asarray(image_ids)
+    if len(ids) != len(matrix):
+        raise AssertionError(
+            f"{len(ids)} image ids for a matrix with {len(matrix)} rows"
+        )
+    if image_level:
+        expected = (
+            trials.groupby("image_index", sort=True)["nsd_id"].first().to_numpy()
+        )
+        if not np.array_equal(ids, expected):
+            raise AssertionError("image ids are not in matrix row order")
+        if len(np.unique(ids)) != len(ids):
+            raise AssertionError("image ids are not unique")
+    else:
+        if not np.array_equal(ids, trials["nsd_id"].to_numpy()):
+            raise AssertionError("trial-row ids do not match the manifest")
+    return f"{len(ids)} ids aligned row-by-row with {len(matrix)} matrix rows"
+
+
+def _check_image_metadata(image_meta, image_ids, image_level) -> str:
+    ids = np.asarray(image_ids)
+    if image_level:
+        if len(image_meta) != len(ids):
+            raise AssertionError(
+                f"{len(image_meta)} metadata rows for {len(ids)} image rows"
+            )
+        if not np.array_equal(image_meta["nsd_id"].to_numpy(), ids):
+            raise AssertionError("image metadata order differs from image_ids")
+        if not np.array_equal(image_meta["image_index"].to_numpy(),
+                              np.arange(len(ids))):
+            raise AssertionError("image metadata image_index is not 0..n-1")
+    else:
+        unique = pd.unique(ids)
+        if len(image_meta) != len(unique):
+            raise AssertionError(
+                f"{len(image_meta)} metadata rows for {len(unique)} images"
+            )
+        if not np.array_equal(image_meta["nsd_id"].to_numpy(), unique):
+            raise AssertionError("image metadata order differs from trials")
+    return f"{len(image_meta)} image metadata rows aligned"
+
+
+def _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask, vox,
+            only_session, method, network_check, stim_info, atlas) -> dict:
+    from dataclasses import asdict
+
+    out = cfg.processed_dir
+    out.mkdir(parents=True, exist_ok=True)
+    blocked_path = cfg.publication_blocked_txt
+
+    n_vox = int(mask.sum())
+    trial_data = np.asarray(trial_data, dtype=np.float32)
     matrix = np.asarray(matrix, dtype=np.float32)
-    np.save(cfg.fmri_v1_npy, matrix)
-    if rep_sd is not None:
-        np.save(out / "rep_sd.npy", np.asarray(rep_sd, dtype=np.float32))
+    raw = np.asarray(raw)
+    image_level = only_session is None and method != "none"
+
+    # Trial-level artefacts: manifest and the unaggregated responses. Image
+    # ids belong to the *matrix* rows: one per image after aggregation, one per
+    # trial when trials are kept unaggregated.
+    manifest = _trial_manifest(cfg, trials)
+    manifest.to_csv(cfg.trial_manifest_csv, index=False)
+    if image_level:
+        image_ids = (
+            trials.groupby("image_index", sort=True)["nsd_id"].first()
+            .to_numpy(dtype=np.int32)
+        )
+    else:
+        image_ids = trials["nsd_id"].to_numpy(dtype=np.int32)
+    image_meta = image_metadata_frame(
+        trials, stim_info,
+        image_ids if image_level else np.asarray(pd.unique(image_ids)),
+    )
+
     np.savez_compressed(cfg.roi_mask_npz, mask=mask, voxels=vox)
 
+    # ------------------------------------------------------------- checks
     run_check(
         report,
-        "output: matrix shape",
-        lambda: _expect(tuple(matrix.shape), expected=(len(trials), int(mask.sum())),
-                        what="rows x voxels"),
+        "output: trial responses shape",
+        lambda: _expect(tuple(trial_data.shape), expected=(len(trials), n_vox),
+                        what="trials x voxels"),
     )
     run_check(
         report,
-        "output: float32 and finite",
+        "output: trial responses float32 and finite",
+        lambda: f"dtype {trial_data.dtype}, {_finite(trial_data)}",
+    )
+    if image_level:
+        run_check(
+            report,
+            "output: averaged matrix shape",
+            lambda: _expect(tuple(matrix.shape), expected=(len(image_ids), n_vox),
+                            what="images x voxels"),
+        )
+    else:
+        run_check(
+            report,
+            "output: trial matrix shape",
+            lambda: _expect(tuple(matrix.shape), expected=(len(trials), n_vox),
+                            what="trials x voxels"),
+        )
+    run_check(
+        report,
+        "output: image ids match matrix rows",
+        lambda: _check_image_ids(trials, image_ids, matrix, image_level),
+    )
+    run_check(
+        report,
+        "output: image metadata matches ids",
+        lambda: _check_image_metadata(image_meta, image_ids, image_level),
+    )
+    run_check(
+        report,
+        "output: trial manifest matches trial responses",
+        lambda: _check_trial_manifest(trials, manifest, trial_data),
+    )
+    run_check(
+        report,
+        "output: matrix float32 and finite",
         lambda: f"dtype {matrix.dtype}, {_finite(matrix)}",
     )
 
@@ -369,36 +525,82 @@ def _finish(cfg, report, trials, matrix, rep_sd, raw, mask, vox, header,
                         f"3 repetitions each (session {only_session})",
             )
 
-    # HDF5 vs NIfTI, using the first trial's volume (network needed)
+    # HDF5 vs NIfTI: compare trial-level int16 values, before any aggregation
+    # and before /300 scaling, so the two access paths are checked like-for-like.
     def _hdf5_cross_check():
         from .betas import read_hdf5_voxels
 
-        row = trials.iloc[0]
-        idx = np.linspace(0, int(mask.sum()) - 1, 6).astype(int)
-        ref = read_hdf5_voxels(cfg, int(row["session"]),
-                               int(row["trial_in_session"]), vox[idx])
-        ours = np.round(matrix[0, idx] * cfg.beta_scaling).astype(np.int64)
-        if not np.array_equal(ours, ref.astype(np.int64)):
-            raise AssertionError(f"NIfTI/HDF5 mismatch: {ours} vs {ref}")
-        return f"6 voxels identical (session {int(row['session'])}, " \
-               f"volume {int(row['trial_in_session'])})"
+        idx = np.linspace(0, n_vox - 1, 6).astype(int)
+        rows = sorted({0, len(trials) // 2, len(trials) - 1})
+        for row_i in rows:
+            rec = trials.iloc[row_i]
+            ref = read_hdf5_voxels(
+                cfg, int(rec["session"]), int(rec["trial_in_session"]), vox[idx]
+            )
+            ours = np.asarray(raw[row_i, idx], dtype=np.int64)
+            if not np.array_equal(ours, ref.astype(np.int64)):
+                raise AssertionError(
+                    f"NIfTI/HDF5 mismatch at trial row {row_i} "
+                    f"(session {int(rec['session'])}, "
+                    f"volume {int(rec['trial_in_session'])}): "
+                    f"{ours} vs {ref.astype(np.int64)}"
+                )
+        return (f"{len(rows)} trial(s) x 6 voxels identical "
+                f"(int16, pre-aggregation)")
 
     run_check(report, "validation: NIfTI betas == remote HDF5 sample",
               _hdf5_cross_check,
               skip=None if network_check else "network check disabled (--offline)")
 
+    # --------------------------------------------------------- publication
+    failures = [c for c in report.checks if c.status == "fail"]
+    published = not failures
+    if published:
+        np.save(cfg.fmri_v1_npy, matrix)
+        np.save(cfg.image_ids_npy, image_ids)
+        image_meta.to_csv(cfg.image_metadata_csv, index=False)
+        np.save(cfg.trial_responses_npy, trial_data)
+        if rep_sd is not None:
+            np.save(out / "rep_sd.npy", np.asarray(rep_sd, dtype=np.float32))
+        if blocked_path.exists():
+            blocked_path.unlink()
+    else:
+        for name in FINAL_DATASETS:
+            stale = out / name
+            if stale.exists():
+                stale.unlink()
+        blocked_path.write_text(
+            "Dataset not published: essential checks failed.\n\n"
+            + "\n".join(f"- {c.name}: {c.detail}" for c in failures)
+            + "\n\nSee validation_report.json for the full check list.\n",
+            encoding="utf-8",
+        )
+
+    report.add(
+        "output: dataset published",
+        "pass" if published else "fail",
+        "final arrays written" if published
+        else f"{len(failures)} essential check(s) failed; final arrays withheld",
+    )
+
     outputs = {
-        "image_metadata_csv": str(cfg.image_metadata_csv),
+        "published": published,
         "trial_manifest_csv": str(cfg.trial_manifest_csv),
-        "image_ids_npy": str(cfg.image_ids_npy),
-        "fmri_v1_npy": str(cfg.fmri_v1_npy),
-        "validation_report_json": str(cfg.validation_report_json),
-        "rep_sd_npy": str(out / "rep_sd.npy") if rep_sd is not None else None,
+        "trial_responses_npy": str(cfg.trial_responses_npy) if published else None,
+        "image_metadata_csv": str(cfg.image_metadata_csv) if published else None,
+        "image_ids_npy": str(cfg.image_ids_npy) if published else None,
+        "fmri_v1_npy": str(cfg.fmri_v1_npy) if published else None,
+        "rep_sd_npy": (str(out / "rep_sd.npy")
+                       if published and rep_sd is not None else None),
         "roi_mask_npz": str(cfg.roi_mask_npz),
+        "validation_report_json": str(cfg.validation_report_json),
         "matrix_shape": list(matrix.shape),
+        "trial_matrix_shape": list(trial_data.shape),
+        "n_images": int(len(image_meta)),
+        "n_trials": int(len(trials)),
         "n_sessions": int(trials["session"].nunique()),
         "only_session": only_session,
-        "aggregation": method if only_session is None else "none",
+        "aggregation": method if image_level else "none",
     }
 
     config = {k: (str(v) if isinstance(v, Path) else v)
@@ -408,10 +610,15 @@ def _finish(cfg, report, trials, matrix, rep_sd, raw, mask, vox, header,
         config=config,
         outputs=outputs,
         extra={
+            "published": published,
+            "publication_blocked_reason": (
+                None if published
+                else "; ".join(f"{c.name}: {c.detail}" for c in failures)
+            ),
             "roi": {
                 "atlas": cfg.atlas,
                 "labels": list(cfg.roi_labels),
-                "n_voxels": int(mask.sum()),
+                "n_voxels": n_vox,
                 "per_label": roi_label_counts(atlas, cfg.roi_labels),
             },
             "betas": {
@@ -421,16 +628,16 @@ def _finish(cfg, report, trials, matrix, rep_sd, raw, mask, vox, header,
             },
         },
     )
+    payload["published"] = published
     write_report(cfg.validation_report_json, payload)
 
     counts = payload["summary"]
-    print(f"\n[5/5] {matrix.shape[0]} x {matrix.shape[1]} matrix written to "
+    print(f"\n[5/5] matrix {matrix.shape[0]} x {matrix.shape[1]} -> "
           f"{cfg.fmri_v1_npy}")
+    print(f"      trial responses {trial_data.shape[0]} x {trial_data.shape[1]} -> "
+          f"{out / 'trial_responses.npy'}")
     print(f"      checks: {counts['pass']} pass, {counts['fail']} fail, "
           f"{counts['skip']} skip")
+    print(f"      dataset published: {published}")
     print(f"      scientifically validated: {payload['scientifically_validated']}")
     return payload
-
-
-
-

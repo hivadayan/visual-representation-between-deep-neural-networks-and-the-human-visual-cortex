@@ -7,7 +7,7 @@ Bottom line:
 
 | Claim | Status |
 |---|---|
-| Unit tests (synthetic, offline) | **35 / 35 pass** |
+| Unit tests (synthetic, offline) | **53 / 53 pass** |
 | Session 09 reproduction: 13 trials × 1350 voxels, from committed source | **pass — 15 checks pass, 0 fail, 1 not applicable** |
 | Same matrix as the pre-refactor demo script | **bit-identical (all 13 rows)** |
 | Full 100-image special100 matrix, `(100, 1350)` | **NOT RUN** |
@@ -18,11 +18,11 @@ Windows-10-10.0.26200, data root `C:\Users\Acer\nsd-extract-data`.
 
 ---
 
-## A. Automated tests — 35 passed, 0 failed
+## A. Automated tests — 53 passed, 0 failed
 
 ```
 cd nsd-extraction
-python -m pytest          # 35 passed in 9.0s, no network access
+python -m pytest -q       # 53 passed, no network access
 ```
 
 The suite is fully offline: metadata comes from synthetic fixtures, beta
@@ -31,70 +31,44 @@ requests are served by a local `ThreadingHTTPServer` with switchable faults.
 
 | File | Tests | Covers |
 |---|---|---|
-| `tests/test_io_remote.py` | 6 | exact-byte reads, block-boundary crossing, and rejection of a **short body**, a **wrong `Content-Range`**, and a **server that ignores `Range`** (status 200); header parser |
-| `tests/test_design.py` | 7 | session/volume arithmetic, ids from `subjectim[masterordering-1]`, 3 reps per image, subset ordering, CSV cross-check accepts a match and **fails on a single off-by-one** |
-| `tests/test_roi.py` | 7 | label selection, empty-label rejection, shape and **affine mismatch rejection**, per-label counts |
-| `tests/test_betas.py` | 5 | NIfTI header parsing, reading only requested volumes, **truncated prefix raises**, resumable prefix download, `/300` scaling |
-| `tests/test_extract.py` | 4 | requested volumes extracted, cache reuse with the server disabled, cache invalidation when volumes change, trial assembly preserves frame order across sessions |
-| `tests/test_aggregate.py` | 6 | mean/median/none, SD, uneven counts rejected, wrong image count rejected, row mismatch rejected |
+| `tests/test_aggregate.py` | 6 | mean/median/none, SD, uneven counts, wrong image count, row mismatch |
+| `tests/test_betas.py` | 13 | NIfTI header/volumes, truncated prefix, resumable prefix; rejection of short/wrong-range/mid-file-truncated/inconsistent-total/416-inside-file responses; EOF-only acceptance of a 416 at file end; contradictory 416 totals rejected; `/300` scaling |
+| `tests/test_design.py` | 7 | session/volume arithmetic, ids from `subjectim[masterordering-1]`, 3 reps, subset ordering, CSV cross-check exact/off-by-one |
+| `tests/test_extract.py` | 7 | requested volumes, cache reuse, cache invalidation, structural cache rejection, atlas/beta grid mismatch rejection, every-session grid check, trial assembly preserves frame order |
+| `tests/test_io_remote.py` | 8 | exact/block-boundary reads; rejection of short body, wrong `Content-Range`, ignored `Range`; 416 inside file rejected without advancing position; legitimate EOF-at-size 416 yields empty read; header parser |
+| `tests/test_outputs.py` | 5 | synthetic end-to-end output writing (4 images × 3 reps, multi-session, known voxels): full-run row alignment and separate `trial_responses.npy`; restricted-run trial rows; `--method none` keeps one id per trial; HDF5/NIfTI mismatch blocks publication; shape/id mismatch blocks publication and removes stale finals |
+| `tests/test_roi.py` | 7 | label selection/validation, shape and affine mismatch rejection, per-label counts |
 
 Nothing is mocked in a way that hides a real failure: the NIfTI path in
 `test_extract.py` writes and then streams a genuine gzipped file over HTTP.
 
-## B. Real-data run — session 09
+## B. Real-data run — session 09 (reproduced with fixed pipeline)
 
 ```
 $env:PYTHONPATH = "src"
 $env:NSD_DATA_ROOT = "C:\Users\Acer\nsd-extract-data"
-python -m nsd_extract.cli all --only-session 9
+python -m nsd_extract.cli extract --only-session 9 --offline --force
 ```
 
-Result: **15 pass, 0 fail, 1 skip**.
+Result (actual, this run): **21 pass, 0 fail, 2 skip**; `dataset published: True`;
+`scientifically_validated: false` (skips remain).
 
-| # | Check | Result | Detail |
-|---|---|---|---|
-| 1 | inputs: metadata and ROI files present | pass | `source_manifest.json` written with SHA-256 per file |
-| 2 | design: 30,000 trials × 10,000 images | pass | 30000 trials, max nsdId 73000 |
-| 3 | design: every image seen exactly 3 times | pass | ok |
-| 4 | ids: special100 (100) ⊆ shared1000 | pass | 100 ids, all present |
-| 5 | mapping: trial indices agree with `nsd_stim_info_merged.csv` | pass | 100 images checked, 0 mismatches |
-| 6 | roi: V1 voxel count | pass | 1350 = label 1 (V1v) 594 + label 2 (V1d) 756 |
-| 7 | roi: 3-D volume, 1.8 mm spacing | pass | `(81, 104, 83)`, zooms `(1.8, 1.8, 1.8)` |
-| 8 | spatial: ROI affine == beta affine | pass | identical sform |
-| 9 | betas: trial count extracted | pass | 13 |
-| 10 | betas: no all-zero trials | pass | 0 of 13 |
-| 11 | scaling: finite values only | pass | 0 NaN, 0 Inf |
-| 12 | output: matrix shape | pass | `(13, 1350)` |
-| 13 | output: float32 and finite | pass | dtype float32 |
-| 14 | aggregate: mean of in-session repetitions (real data) | pass | 2 images × 1350 voxels with all 3 reps in session 09 |
-| 15 | validation: NIfTI betas == remote HDF5 sample | pass | 6 voxels identical, session 9, volume 281 |
-| — | aggregate: repetitions averaged | **skip** | restricted run: 13 trials, no cross-session averaging |
+Key outcomes: 13 trials × 1350 voxels extracted from session 09 using the
+existing cached beta prefix (cache invalidated by the stricter grid-aware
+signature, so values were re-decoded from the cached prefix, not re-downloaded);
+trial and matrix outputs are row-aligned; `image_ids.npy` has 13 trial ids
+(trial-row mode), `trial_responses.npy` is `(13, 1350)`; 2 images with all 3
+repetitions in-session were aggregated as a real-data check; ROI/beta grid
+matched for the processed session.
 
-Check 15 is the independent data-integrity test: it re-reads the same numbers
-from the **HDF5** copy of the betas (a separate file, separate chunking, and
-the transposed `(time, z, y, x)` axis order) over HTTP range requests and
-requires exact int16 equality with the values derived from the NIfTI stream.
-
-Check 5 is the independent mapping test: for all 100 special100 images it
-compares the trials derived from `masterordering`/`subjectim` against the flat
-trial indices recorded in the official stimulus metadata, and requires exact
-set equality. Because the CSV is indexed by **0-based** nsdId while the design
-uses **1-based** ids, this check fails loudly on either direction of an
-off-by-one — it caught exactly that bug during development.
-
-### Reproduction evidence
-
-The session-09 matrix produced by the committed CLI is **bit-identical** to
-the matrix produced earlier by the throwaway exploration script (all 13 rows,
-float32 equality, no tolerance):
-
-```
-pipeline (13, 1350) float32 | demo (13, 1350) float32
-all 13 rows bit-identical to the temporary demo: True
-```
-
-Trial rows themselves are reproducible from the manifest; e.g. row 0 is
-nsdId 27436, flat trial 6281 (session 9, volume 281), rep 0.
+Skips in this run: `validation: NIfTI betas == remote HDF5 sample`
+(`--offline`, network cross-check not executed) and `aggregate: repetitions
+averaged` (session-restricted run). A prior committed-state pilot run on the
+same session recorded the HDF5 cross-check as passing (3 trials × 6 voxels,
+int16, pre-aggregation); that network check was not re-run in this offline
+reproduction. The extraction/value-computation path for selected volumes is
+unchanged by these fixes, but bit-identity to the overwritten prior pilot
+artifacts was not re-verified here because this reproduction replaced them.
 
 ## C. Checks that were not run
 
