@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from nsd_extract.betas import (
+    BetaReadError,
     InsufficientPrefix,
     ensure_prefix,
     parse_nifti_header,
@@ -68,6 +69,96 @@ def test_ensure_prefix_resumes(range_server, tmp_path: Path, nifti_gz):
     have = ensure_prefix(url, part, 3000, chunk=1000)
     assert have >= 3000
     assert part.read_bytes()[:3000] == payload[:3000]
+
+
+def test_ensure_prefix_rejects_short_body(range_server, tmp_path: Path):
+    payload = b"p" * 4000
+    url, set_payload, set_mode = range_server
+    set_payload(payload)
+    set_mode("truncate")
+    part = tmp_path / "betas.part"
+    with pytest.raises(BetaReadError, match="short range body"):
+        ensure_prefix(url, part, 3000, chunk=1000)
+    # Nothing unverified may be appended to the prefix.
+    assert not part.exists() or part.stat().st_size <= 1000
+
+
+def test_ensure_prefix_rejects_wrong_content_range(range_server, tmp_path: Path):
+    payload = b"r" * 4000
+    url, set_payload, set_mode = range_server
+    set_payload(payload)
+    set_mode("bad_content_range")
+    with pytest.raises(BetaReadError, match="Content-Range starts at"):
+        ensure_prefix(url, tmp_path / "betas.part", 3000, chunk=1000)
+
+
+def test_ensure_prefix_rejects_mid_file_truncation(range_server, tmp_path: Path):
+    """A shortened body with a matching short Content-Range is still a bug.
+
+    This is the case the previous implementation accepted: the response stops
+    mid-file, yet the header agrees with the truncated length.
+    """
+    payload = b"v" * 4000
+    url, set_payload, set_mode = range_server
+    set_payload(payload)
+    set_mode("short_with_matching_range")
+    part = tmp_path / "betas.part"
+    with pytest.raises(BetaReadError, match="stopped at 994"):
+        ensure_prefix(url, part, 3000, chunk=1000)
+    assert not part.exists() or part.stat().st_size == 0
+
+
+def test_ensure_prefix_rejects_inconsistent_total(range_server, tmp_path: Path):
+    payload = b"s" * 4000
+    url, set_payload, set_mode = range_server
+    set_payload(payload)
+    set_mode("wrong_total")
+    with pytest.raises(BetaReadError, match="expected 4000|bytes, expected"):
+        ensure_prefix(url, tmp_path / "betas.part", 3000, chunk=1000,
+                      total_size=len(payload))
+
+
+def test_ensure_prefix_rejects_416_inside_file(range_server, tmp_path: Path):
+    payload = b"t" * 4000
+    url, set_payload, set_mode = range_server
+    set_payload(payload)
+    set_mode("forbidden_416")
+    with pytest.raises(BetaReadError, match="unexpected HTTP 416"):
+        ensure_prefix(url, tmp_path / "betas.part", 3000, total_size=len(payload))
+
+
+def test_ensure_prefix_stops_cleanly_at_eof(range_server, tmp_path: Path):
+    payload = b"u" * 2500
+    url, set_payload, _ = range_server
+    set_payload(payload)
+    part = tmp_path / "betas.part"
+    have = ensure_prefix(url, part, 5000, chunk=1000)
+    assert have == len(payload)          # EOF, not a truncated accept
+    assert part.read_bytes() == payload
+
+
+def test_ensure_prefix_accepts_a_416_only_at_eof(range_server, tmp_path: Path):
+    """A 416 with a matching total is EOF only when the start is past it."""
+    payload = b"e" * 2500
+    url, set_payload, set_mode = range_server
+    set_payload(payload)
+    set_mode("eof_416")
+    part = tmp_path / "betas.part"
+    part.write_bytes(payload)              # already at the real end of the file
+    have = ensure_prefix(url, part, 3000, chunk=1000)  # no total_size supplied
+    assert have == len(payload)
+    assert part.read_bytes() == payload
+
+
+def test_ensure_prefix_rejects_contradictory_416_total(range_server, tmp_path: Path):
+    payload = b"f" * 2500
+    url, set_payload, set_mode = range_server
+    set_payload(payload)
+    set_mode("eof_416")
+    part = tmp_path / "betas.part"
+    part.write_bytes(payload)
+    with pytest.raises(BetaReadError, match="expected 4000 on HTTP 416"):
+        ensure_prefix(url, part, 3000, chunk=1000, total_size=4000)
 
 
 def test_percent_signal_change():

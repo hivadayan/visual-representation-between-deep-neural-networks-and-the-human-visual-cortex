@@ -90,6 +90,21 @@ class RangeHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         header = self.headers.get("Range")
+        if self.mode == "forbidden_416":
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{len(self.payload)}")
+            self.end_headers()
+            return
+        if self.mode == "eof_416":
+            if header:
+                first, _, _ = header.split("=")[1].partition("-")
+            else:
+                first = "0"
+            if int(first) >= len(self.payload):
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{len(self.payload)}")
+                self.end_headers()
+                return
         if not header or self.mode == "ignore_range":
             self.send_response(200)
             self.send_header("Content-Length", str(len(self.payload)))
@@ -99,7 +114,15 @@ class RangeHandler(BaseHTTPRequestHandler):
 
         first, _, last = header.split("=")[1].partition("-")
         start = int(first)
-        end = min(int(last), len(self.payload) - 1)
+        if start >= len(self.payload):
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{len(self.payload)}")
+            self.end_headers()
+            return
+        if last == "":
+            end = len(self.payload) - 1
+        else:
+            end = min(int(last), len(self.payload) - 1)
         body = self.payload[start:end + 1]
 
         if self.mode == "bad_content_range":
@@ -110,11 +133,32 @@ class RangeHandler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
 
+        if self.mode == "wrong_resume_offset":
+            # Claims the range starts at 0 regardless of what was requested.
+            self.send_response(206)
+            self.send_header("Content-Range", f"bytes 0-{len(body) - 1}/{len(self.payload)}")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        total = len(self.payload)
+        if self.mode == "wrong_total":
+            total += 1024
+        if self.mode == "shrink_total":
+            total = max(0, len(self.payload) - 50)
+
         if self.mode == "truncate":
             body = body[:-5]
 
+        if self.mode == "short_with_matching_range":
+            # A server that truncates the body *and* rewrites Content-Range to
+            # match. The old code accepted this silently, mid-file.
+            body = body[:-5]
+            end = start + len(body) - 1
+
         self.send_response(206)
-        self.send_header("Content-Range", f"bytes {start}-{end}/{len(self.payload)}")
+        self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)

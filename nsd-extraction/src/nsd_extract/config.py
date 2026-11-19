@@ -145,6 +145,14 @@ class Config:
         return self.processed_dir / "image_ids.npy"
 
     @property
+    def trial_responses_npy(self) -> Path:
+        return self.processed_dir / "trial_responses.npy"
+
+    @property
+    def publication_blocked_txt(self) -> Path:
+        return self.processed_dir / "PUBLICATION_BLOCKED.txt"
+
+    @property
     def fmri_v1_npy(self) -> Path:
         return self.processed_dir / "fmri_v1.npy"
 

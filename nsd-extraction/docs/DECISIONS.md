@@ -77,3 +77,48 @@ rows) are available. `rep_sd.npy` keeps the across-repetition SD for QC.
 - Missing data never gets dropped silently: the trial table must contain
   exactly 3 trials per image or the run aborts.
 - Raw inputs are hashed (SHA-256) into `data/raw/metadata/source_manifest.json`.
+
+## Output semantics
+
+- `fmri_v1.npy` is the comparison matrix: images × voxels for a full run,
+  trial rows for `--only-session`.
+- `trial_responses.npy` always keeps the unaggregated trials, aligned with
+  `trial_manifest.csv`. Aggregation is lossy; the trials are the evidence.
+- `image_ids.npy` is built from `trials.groupby("image_index")["nsd_id"].first()`
+  so it is in **matrix row order**, which is the order `aggregate_repetitions`
+  produces (sorted `image_index`). The previous version wrote all 300 trial
+  ids beside a 100-row matrix; that is now a failing check, not a comment.
+- Shapes are validated separately for the trial matrix and the averaged
+  matrix, and the ids/metadata are checked against them row by row.
+
+## Publication gate
+
+Essential checks gate the final dataset. Files in `FINAL_DATASETS`
+(`fmri_v1.npy`, `image_ids.npy`, `image_metadata.csv`, `trial_responses.npy`,
+`rep_sd.npy`) are written only if no check failed. On failure the previous
+run's copies are deleted and `PUBLICATION_BLOCKED.txt` lists the failing
+checks, so stale or misaligned arrays cannot survive a bad run. A `skip` does
+not block publication but does keep `scientifically_validated` false.
+
+## HTTP range validation
+
+Two independent layers refuse to trust a range response:
+
+- `HTTPRangeFile` (used by h5py) requires status 206, an exact matching
+  `Content-Range`, a consistent total, and a body of exactly the requested
+  length. A 416 is only legitimate when the request starts at or past the
+  known file size; a 416 inside the file raises instead of returning `b""`,
+  and `read()` never advances the position on a short block.
+- `ensure_prefix()` validates the requested interval, the returned interval,
+  the total size, and the body length for every chunk. A short body is
+  accepted only when the server also reports that it is the end of the file;
+  otherwise the bytes are discarded and the download fails.
+
+## Cache validation
+
+A session cache is reused only when its signature matches (volumes, mask
+SHA-1, atlas grid SHA-1) and the stored array is int16 with the expected
+`(n_volumes, n_voxels)` shape and finite values. Structurally bad arrays are
+re-extracted; an atlas/beta grid mismatch is a hard error because
+re-downloading cannot fix it. Every processed session's beta affine is also
+compared against the atlas grid during extraction.
