@@ -71,6 +71,44 @@ def new_session() -> requests.Session:
 # --------------------------------------------------------------------------- #
 # Small-file downloads
 # --------------------------------------------------------------------------- #
+def _content_length(headers) -> Optional[int]:
+    value = headers.get("Content-Length")
+    if value is None:
+        return None
+    try:
+        length = int(value)
+    except (TypeError, ValueError):
+        return None
+    return length if length >= 0 else None
+
+
+def _stream_to_file(response, path: Path, *, offset: int, expected: Optional[int]) -> int:
+    """Append ``response`` body to ``path`` and return bytes written.
+
+    If ``expected`` is given, the body must contain exactly that many bytes; on
+    mismatch the file is truncated back to ``offset`` so a retry can resume from
+    a known-good position instead of appending corrupt bytes.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = "r+b" if offset else "wb"
+    with path.open(mode) as fh:
+        if offset:
+            fh.seek(offset)
+            fh.truncate(offset)
+        written = 0
+        for chunk in response.iter_content(CHUNK):
+            if not chunk:
+                continue
+            fh.write(chunk)
+            written += len(chunk)
+        if expected is not None and written != expected:
+            fh.truncate(offset)
+            raise RangeRequestError(
+                f"response body length {written} != expected {expected}"
+            )
+    return written
+
+
 def download(
     url: str,
     dest: Path,
@@ -83,15 +121,18 @@ def download(
     """Download ``url`` to ``dest`` atomically, resuming after interruptions.
 
     Bytes accumulate in ``dest.part``; each retry continues from the current
-    file size with a ``Range`` request, so a flaky connection costs only the
-    bytes in flight. The rename to ``dest`` happens only after the body is
-    complete, so a truncated file can never look valid.
+    file size with a ``Range`` request. Resumed responses are strictly
+    validated (status, ``Content-Range`` offset/interval, total size, and body
+    length) so an incorrect or truncated range is never appended. The rename to
+    ``dest`` happens only after the body is complete and consistent.
     """
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists() and not force:
         if expected_size is None or dest.stat().st_size == expected_size:
             return dest
+        # An existing file with the wrong size is not a valid cache.
+        dest.unlink()
 
     tmp = dest.with_suffix(dest.suffix + ".part")
     if force and tmp.exists():
@@ -100,37 +141,135 @@ def download(
     own = session is None
     session = session or new_session()
     last: Optional[Exception] = None
+    known_total = int(expected_size) if expected_size is not None else None
     try:
         for attempt in range(attempts):
-            have = tmp.stat().st_size if tmp.exists() else 0
-            if expected_size is not None and have == expected_size:
-                break
-            headers = {"Range": f"bytes={have}-"} if have else {}
             try:
+                have = tmp.stat().st_size if tmp.exists() else 0
+                if known_total is not None:
+                    if have > known_total:
+                        # Partial is larger than the file can be: unsafe to keep.
+                        tmp.unlink(missing_ok=True)
+                        have = 0
+                    elif have == known_total:
+                        tmp.replace(dest)
+                        return dest
+                    if expected_size is not None and known_total != expected_size:
+                        raise RangeRequestError(
+                            f"remote total {known_total} != expected {expected_size}"
+                        )
+
+                headers = {"Range": f"bytes={have}-"} if have else {}
                 with session.get(url, headers=headers, stream=True,
                                  timeout=(30, 180)) as r:
-                    r.raise_for_status()
-                    if have and r.status_code != 206:
-                        # Range ignored: start over rather than duplicate bytes.
-                        tmp.unlink()
+                    if have and r.status_code == 200:
+                        # Range ignored: restarting is the only safe recovery.
+                        tmp.unlink(missing_ok=True)
                         have = 0
-                        with session.get(url, stream=True, timeout=(30, 180)) as r2:
-                            r2.raise_for_status()
-                            with tmp.open("wb") as fh:
-                                for chunk in r2.iter_content(CHUNK):
-                                    fh.write(chunk)
+                        headers = {}
+
+                    if have:
+                        if r.status_code != 206:
+                            raise RangeRequestError(
+                                f"resumed download requires HTTP 206, got {r.status_code}"
+                            )
+                        got_start, got_end, total = _parse_content_range(
+                            r.headers.get("Content-Range")
+                        )
+                        if got_start != have:
+                            # Wrong offset: appending would corrupt the file.
+                            # Drop the partial and restart safely on a retry.
+                            tmp.unlink(missing_ok=True)
+                            raise RangeRequestError(
+                                f"Content-Range starts at {got_start}, expected {have}"
+                            )
+                        expected_span = got_end - got_start + 1
+                        cl = _content_length(r.headers)
+                        if cl is not None and cl != expected_span:
+                            raise RangeRequestError(
+                                f"Content-Length {cl} != Content-Range span {expected_span}"
+                            )
+                        if total is not None:
+                            if known_total is None:
+                                known_total = total
+                            elif total != known_total:
+                                tmp.unlink(missing_ok=True)
+                                raise RangeRequestError(
+                                    f"remote file size changed: {known_total} -> {total}"
+                                )
+                        if expected_size is not None and known_total is not None \
+                                and known_total != expected_size:
+                            tmp.unlink(missing_ok=True)
+                            raise RangeRequestError(
+                                f"remote total {known_total} != expected {expected_size}"
+                            )
+                        written = _stream_to_file(r, tmp, offset=have,
+                                                  expected=expected_span)
+                        if tmp.stat().st_size != have + written:
+                            raise RangeRequestError(
+                                f"partial size {tmp.stat().st_size} after writing "
+                                f"{written} bytes from offset {have}"
+                            )
+                        if known_total is not None and tmp.stat().st_size > known_total:
+                            tmp.unlink(missing_ok=True)
+                            raise RangeRequestError(
+                                f"downloaded {tmp.stat().st_size} bytes exceeds total "
+                                f"{known_total}"
+                            )
                     else:
-                        with tmp.open("ab" if have else "wb") as fh:
-                            for chunk in r.iter_content(CHUNK):
-                                fh.write(chunk)
-                if expected_size is not None and tmp.stat().st_size != expected_size:
-                    raise IOError(
-                        f"size mismatch for {url}: got {tmp.stat().st_size}, "
-                        f"expected {expected_size}"
+                        if r.status_code not in (200, 206):
+                            r.raise_for_status()
+                            raise RangeRequestError(
+                                f"unexpected HTTP {r.status_code} for full download"
+                            )
+                        if r.status_code == 206:
+                            got_start, got_end, total = _parse_content_range(
+                                r.headers.get("Content-Range")
+                            )
+                            if got_start != 0:
+                                raise RangeRequestError(
+                                    f"full download started at offset {got_start}"
+                                )
+                            expected_span = got_end - got_start + 1
+                        else:
+                            total = None
+                            cl = _content_length(r.headers)
+                            expected_span = cl
+                        if 'total' in locals() and total is not None:
+                            if known_total is None:
+                                known_total = total
+                            elif total != known_total:
+                                tmp.unlink(missing_ok=True)
+                                raise RangeRequestError(
+                                    f"remote file size changed: {known_total} -> {total}"
+                                )
+                        cl = _content_length(r.headers)
+                        if expected_span is not None and cl is not None and cl != expected_span:
+                            raise RangeRequestError(
+                                f"Content-Length {cl} != expected span {expected_span}"
+                            )
+                        if expected_size is not None and known_total is not None \
+                                and known_total != expected_size:
+                            tmp.unlink(missing_ok=True)
+                            raise RangeRequestError(
+                                f"remote total {known_total} != expected {expected_size}"
+                            )
+                        _stream_to_file(r, tmp, offset=0, expected=expected_span)
+
+                final_size = tmp.stat().st_size if tmp.exists() else 0
+                if expected_size is not None and final_size != expected_size:
+                    raise RangeRequestError(
+                        f"size mismatch for {url}: got {final_size}, expected {expected_size}"
                     )
+                if known_total is not None and final_size != known_total:
+                    raise RangeRequestError(
+                        f"size mismatch for {url}: got {final_size}, expected total {known_total}"
+                    )
+                if final_size == 0:
+                    raise RangeRequestError(f"download produced an empty file: {url}")
                 tmp.replace(dest)
                 return dest
-            except (requests.RequestException, IOError) as exc:
+            except (requests.RequestException, IOError, RangeRequestError) as exc:
                 last = exc
                 if attempt < attempts - 1:
                     time.sleep(2 * (attempt + 1))

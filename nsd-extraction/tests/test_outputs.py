@@ -181,6 +181,27 @@ def test_scientific_check_failure_withholds_the_dataset(cfg, stim_info, monkeypa
     assert cfg.publication_blocked_txt.exists()
 
 
+def test_rep_sd_removed_when_switching_to_method_none(cfg, stim_info):
+    """Averaged rep_sd.npy from a previous run must not survive a trial-level run."""
+    trials = _trials()
+    trial_data = _trial_data(trials)
+    matrix, rep_sd, _ = aggregate_repetitions(
+        trial_data, trials.reset_index(drop=True), n_images=len(IDS)
+    )
+
+    first = _run(cfg, trials, trial_data, matrix, rep_sd, stim_info, method="mean")
+    assert first["outputs"]["published"] is True
+    assert (cfg.processed_dir / "rep_sd.npy").exists()
+
+    second = _run(cfg, trials, trial_data, trial_data, None, stim_info, method="none")
+    assert second["outputs"]["published"] is True
+    assert second["outputs"]["aggregation"] == "none"
+    assert np.load(cfg.image_ids_npy).tolist() == trials["nsd_id"].tolist()
+    assert np.load(cfg.fmri_v1_npy).shape == (len(trials), N_VOX)
+    assert not (cfg.processed_dir / "rep_sd.npy").exists(), \
+        "stale averaged rep_sd.npy must not remain for a trial-level run"
+
+
 def test_failed_check_withholds_the_dataset(cfg, stim_info):
     trials = _trials()
     trial_data = _trial_data(trials)

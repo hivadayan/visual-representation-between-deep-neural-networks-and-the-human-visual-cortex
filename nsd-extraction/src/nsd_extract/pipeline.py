@@ -92,6 +92,21 @@ def fetch_inputs(cfg: Config, *, force: bool = False, verbose: bool = True) -> l
     manifest = {
         "generated_at": pd.Timestamp.utcnow().isoformat(),
         "s3_base": S3_BASE,
+        "beta_source": {
+            "subject": cfg.subject,
+            "subject_tag": cfg.subject_tag,
+            "space": cfg.space,
+            "beta_variant": cfg.beta_variant,
+            "beta_scaling": cfg.beta_scaling,
+            "nifti_url_pattern": cfg.betas_nifti_url(1).replace("session01", "session{NN}"),
+            "hdf5_url_pattern": cfg.betas_url(1).replace("session01", "session{NN}"),
+        },
+        "processing_config": {
+            "subset": cfg.subset,
+            "atlas": cfg.atlas,
+            "roi_name": cfg.roi_name,
+            "roi_labels": list(cfg.roi_labels),
+        },
         "files": entries,
     }
     cfg.manifest_json.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
@@ -152,19 +167,22 @@ def run(
     report = Report()
 
     # ---------------------------------------------------------------- inputs
-    if not all(p.exists() for p in (cfg.expdesign_mat, cfg.stim_info_csv,
-                                    cfg.special100_tsv, cfg.shared1000_tsv)):
+    required_inputs = (
+        cfg.expdesign_mat, cfg.stim_info_csv, cfg.special100_tsv,
+        cfg.shared1000_tsv, cfg.atlas_path, cfg.nsdgeneral_path,
+    )
+    if not all(p.exists() for p in required_inputs):
         if verbose:
-            print("[1/5] fetching metadata from S3")
+            print("[1/5] fetching metadata and ROI inputs from S3")
         fetch_inputs(cfg, force=force, verbose=verbose)
 
     def _inputs():
-        missing = [p.name for p in (cfg.expdesign_mat, cfg.stim_info_csv,
-                                    cfg.special100_tsv, cfg.shared1000_tsv,
-                                    cfg.atlas_path) if not p.exists()]
+        missing = [p.name for p in required_inputs if not p.exists()]
         if missing:
-            raise FileNotFoundError(f"missing inputs: {missing}")
-        return f"{cfg.manifest_json.name} present"
+            raise FileNotFoundError(
+                f"missing required inputs before extraction: {missing}"
+            )
+        return f"{len(required_inputs)} required files present"
 
     run_check(report, "inputs: metadata and ROI files present", _inputs)
 
@@ -504,6 +522,8 @@ def _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask, vox,
 
     # In a session-restricted run some images still carry all their repetitions,
     # which lets us exercise the aggregation step on real data.
+    session_agg_path = out / "fmri_v1_session_aggregated.npy"
+    wrote_session_agg = False
     if only_session is not None:
         counts = trials.groupby("nsd_id").size()
         complete = counts[counts == 3].index.to_numpy()
@@ -517,13 +537,17 @@ def _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask, vox,
                 matrix[rows], sub.sort_values(["image_index", "rep_index"]),
                 n_images=len(complete), method="mean",
             )
-            np.save(out / "fmri_v1_session_aggregated.npy", agg)
+            np.save(session_agg_path, agg)
+            wrote_session_agg = True
             run_check(
                 report,
                 "aggregate: mean of in-session repetitions (real data)",
                 lambda: f"{len(complete)} images x {agg.shape[1]} voxels, "
                         f"3 repetitions each (session {only_session})",
             )
+    # Remove stale auxiliary output from a previous run/config.
+    if not wrote_session_agg and session_agg_path.exists():
+        session_agg_path.unlink()
 
     # HDF5 vs NIfTI: compare trial-level int16 values, before any aggregation
     # and before /300 scaling, so the two access paths are checked like-for-like.
@@ -555,13 +579,22 @@ def _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask, vox,
     # --------------------------------------------------------- publication
     failures = [c for c in report.checks if c.status == "fail"]
     published = not failures
+    rep_sd_path = out / "rep_sd.npy"
+    session_agg_path = out / "fmri_v1_session_aggregated.npy"
     if published:
         np.save(cfg.fmri_v1_npy, matrix)
         np.save(cfg.image_ids_npy, image_ids)
         image_meta.to_csv(cfg.image_metadata_csv, index=False)
         np.save(cfg.trial_responses_npy, trial_data)
         if rep_sd is not None:
-            np.save(out / "rep_sd.npy", np.asarray(rep_sd, dtype=np.float32))
+            np.save(rep_sd_path, np.asarray(rep_sd, dtype=np.float32))
+        elif rep_sd_path.exists():
+            rep_sd_path.unlink()
+        # This auxiliary file is only meaningful for session-restricted runs that
+        # actually produced it in this invocation.
+        if not (only_session is not None and session_agg_path.exists()):
+            if session_agg_path.exists():
+                session_agg_path.unlink()
         if blocked_path.exists():
             blocked_path.unlink()
     else:
@@ -569,6 +602,8 @@ def _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask, vox,
             stale = out / name
             if stale.exists():
                 stale.unlink()
+        if session_agg_path.exists():
+            session_agg_path.unlink()
         blocked_path.write_text(
             "Dataset not published: essential checks failed.\n\n"
             + "\n".join(f"- {c.name}: {c.detail}" for c in failures)
@@ -605,6 +640,11 @@ def _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask, vox,
 
     config = {k: (str(v) if isinstance(v, Path) else v)
               for k, v in asdict(cfg).items()}
+    hdf5_check = next(
+        (c for c in report.checks
+         if c.name == "validation: NIfTI betas == remote HDF5 sample"),
+        None,
+    )
     payload = build_report(
         report,
         config=config,
@@ -625,6 +665,17 @@ def _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask, vox,
                 "dataset": cfg.beta_variant,
                 "dtype": "int16",
                 "scaling_divisor": cfg.beta_scaling,
+            },
+            "validation_context": {
+                "network_check_enabled": bool(network_check),
+                "hdf5_cross_check_status": (hdf5_check.status if hdf5_check else None),
+                "skipped_checks": [c.name for c in report.checks if c.status == "skip"],
+                "failed_checks": [c.name for c in report.checks if c.status == "fail"],
+                "note": (
+                    "Skipped checks mean required evidence was not gathered. "
+                    "A report with skips is not scientifically validated, and "
+                    "synthetic/offline runs do not substitute for real-data checks."
+                ),
             },
         },
     )

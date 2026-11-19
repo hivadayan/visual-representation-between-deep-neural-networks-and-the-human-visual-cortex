@@ -60,6 +60,32 @@ def test_cache_is_reused_without_network(cfg, range_server, nifti_gz, monkeypatc
     np.testing.assert_array_equal(first, second)
 
 
+def test_changing_beta_variant_invalidates_cache(cfg, range_server, nifti_gz, monkeypatch):
+    """A different beta-processing variant must never reuse another variant's cache."""
+    from dataclasses import replace
+
+    url, set_payload, _ = range_server
+    monkeypatch.setattr(Config, "betas_nifti_url", lambda self, session: url)
+
+    vols_a = _volumes(12)
+    set_payload(nifti_gz(vols_a))
+    out_a = extract_session(cfg, 1, [3, 11], _mask(), verbose=False)
+
+    cfg_b = replace(cfg, beta_variant="betas_other_variant")
+    vols_b = (vols_a + 100).astype(np.int16)
+    set_payload(nifti_gz(vols_b))
+    out_b = extract_session(cfg_b, 1, [3, 11], _mask(), verbose=False)
+
+    np.testing.assert_array_equal(out_a, vols_a[[3, 11]][:, _mask()])
+    np.testing.assert_array_equal(out_b, vols_b[[3, 11]][:, _mask()])
+    assert not np.array_equal(out_a, out_b)
+
+    cache_a, part_a = cache_paths(cfg, 1)
+    cache_b, part_b = cache_paths(cfg_b, 1)
+    assert cache_a != cache_b and part_a != part_b
+    assert cache_a.exists() and cache_b.exists()
+
+
 def test_different_volumes_invalidate_cache(cfg, range_server, nifti_gz, monkeypatch):
     vols = _volumes()
     url, set_payload, _ = range_server

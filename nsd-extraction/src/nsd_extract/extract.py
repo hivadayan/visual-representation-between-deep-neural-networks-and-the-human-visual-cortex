@@ -42,7 +42,14 @@ def read_header_from_prefix(part_path: Path) -> NiftiHeader:
 
 
 def cache_paths(cfg: Config, session: int) -> tuple[Path, Path]:
-    stem = f"betas_session{session:02d}"
+    """Paths for one session's extracted cache and its compressed source prefix.
+
+    The compressed prefix is a resumable copy of a specific remote beta file, so
+    its path must identify that source exactly. Reusing a prefix across beta
+    variants/subjects/spaces would let bytes from one source be decoded as
+    another.
+    """
+    stem = f"betas_{cfg.space}_{cfg.beta_variant}_session{int(session):02d}"
     return (
         cfg.cache_dir / f"{stem}_v1.npz",
         cfg.cache_dir / f"{stem}.nii.gz.part",
@@ -123,7 +130,12 @@ def extract_session(
     mask = np.asarray(mask, dtype=bool)
     n_voxels = int(mask.sum())
     cache, part = cache_paths(cfg, session)
+    url = cfg.betas_nifti_url(session)
     signature = {
+        "subject": int(cfg.subject),
+        "space": cfg.space,
+        "beta_variant": cfg.beta_variant,
+        "source_url": url,
         "session": int(session),
         "volumes": vol_list,
         "n_voxels": n_voxels,
@@ -140,10 +152,9 @@ def extract_session(
                            expected_grid, part)
         if raw is not None:
             if verbose:
-                print(f"    session {session:02d}: cache hit")
+                print(f"    session {session:02d}: cache hit ({cfg.beta_variant})")
             return raw
 
-    url = cfg.betas_nifti_url(session)
     factor = 1.0
     last_error = None
     for _ in range(6):
