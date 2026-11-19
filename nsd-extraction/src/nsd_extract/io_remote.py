@@ -116,6 +116,7 @@ def download(
     force: bool = False,
     session: Optional[requests.Session] = None,
     expected_size: Optional[int] = None,
+    expected_sha256: Optional[str] = None,
     attempts: int = 5,
 ) -> Path:
     """Download ``url`` to ``dest`` atomically, resuming after interruptions.
@@ -125,6 +126,10 @@ def download(
     validated (status, ``Content-Range`` offset/interval, total size, and body
     length) so an incorrect or truncated range is never appended. The rename to
     ``dest`` happens only after the body is complete and consistent.
+
+    A complete-sized ``.part`` is never promoted on byte count alone. If a
+    trusted checksum is provided it must verify; otherwise the partial is treated
+    as unverified and safely redownloaded.
     """
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -152,8 +157,13 @@ def download(
                         tmp.unlink(missing_ok=True)
                         have = 0
                     elif have == known_total:
-                        tmp.replace(dest)
-                        return dest
+                        # Size alone never proves content integrity. Promote only if
+                        # a trusted checksum verifies; otherwise force safe redownload.
+                        if expected_sha256 is not None and sha256_file(tmp) == expected_sha256:
+                            tmp.replace(dest)
+                            return dest
+                        tmp.unlink(missing_ok=True)
+                        have = 0
                     if expected_size is not None and known_total != expected_size:
                         raise RangeRequestError(
                             f"remote total {known_total} != expected {expected_size}"
@@ -267,6 +277,14 @@ def download(
                     )
                 if final_size == 0:
                     raise RangeRequestError(f"download produced an empty file: {url}")
+                if expected_sha256 is not None:
+                    actual = sha256_file(tmp)
+                    if actual != expected_sha256:
+                        tmp.unlink(missing_ok=True)
+                        raise RangeRequestError(
+                            f"sha256 mismatch for {url}: got {actual}, "
+                            f"expected {expected_sha256}"
+                        )
                 tmp.replace(dest)
                 return dest
             except (requests.RequestException, IOError, RangeRequestError) as exc:

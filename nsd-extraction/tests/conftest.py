@@ -114,6 +114,11 @@ class RangeHandler(BaseHTTPRequestHandler):
 
         first, _, last = header.split("=")[1].partition("-")
         start = int(first)
+        if start >= len(self.payload):
+            self.send_response(416)
+            self.send_header("Content-Range", f"bytes */{len(self.payload)}")
+            self.end_headers()
+            return
         if last == "":
             end = len(self.payload) - 1
         else:

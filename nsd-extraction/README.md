@@ -16,7 +16,7 @@ stops at a validated response matrix.
 | Item | State |
 |---|---|
 | Full pipeline (design → ROI → betas → trials → average → outputs) | implemented |
-| Unit tests (synthetic, offline) | 61 passing |
+| Unit tests (synthetic, offline) | 63 passing |
 | Subject 01 / session 09 reproduction (13 trials × 1350 voxels) | **passes all essential checks, bit-identical to the earlier pilot** |
 | Full 100-image run across 30 sessions | **not completed** (≈10 GB of streaming); see `docs/VALIDATION.md` for the definitive state |
 
@@ -103,7 +103,7 @@ file that looks like a valid matrix.
 ## Validation
 
 ```bash
-python -m pytest            # 61 synthetic tests, no network
+python -m pytest            # 63 synthetic tests, no network
 ```
 
 `validation_report.json` records three states. A check that was not executed

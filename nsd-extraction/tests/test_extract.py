@@ -86,6 +86,42 @@ def test_changing_beta_variant_invalidates_cache(cfg, range_server, nifti_gz, mo
     assert cache_a.exists() and cache_b.exists()
 
 
+def test_changing_source_url_invalidates_compressed_prefix_cache(
+    cfg, range_server, nifti_gz, monkeypatch
+):
+    """Different source URL must not reuse bytes from an incompatible prefix.
+
+    Same subject/session/space/beta variant, but source A and B serve different
+    voxel values. The compressed prefix path includes exact source identity, so
+    switching to URL B must return B's actual values (not A's cached prefix).
+    """
+    url, set_payload, _ = range_server
+    url_a = url + "A"
+    url_b = url + "B"
+
+    vols_a = np.full((12, 81, 104, 83), 100, dtype=np.int16)
+    set_payload(nifti_gz(vols_a))
+    monkeypatch.setattr(Config, "betas_nifti_url", lambda self, session: url_a)
+    out_a = extract_session(cfg, 1, [3, 11], _mask(), verbose=False)
+
+    vols_b = np.full((12, 81, 104, 83), 700, dtype=np.int16)
+    set_payload(nifti_gz(vols_b))
+    monkeypatch.setattr(Config, "betas_nifti_url", lambda self, session: url_b)
+    out_b = extract_session(cfg, 1, [3, 11], _mask(), verbose=False)
+
+    np.testing.assert_array_equal(out_a, vols_a[[3, 11]][:, _mask()])
+    np.testing.assert_array_equal(out_b, vols_b[[3, 11]][:, _mask()])
+    assert not np.array_equal(out_a, out_b)
+
+    monkeypatch.setattr(Config, "betas_nifti_url", lambda self, session: url_a)
+    cache_a, part_a = cache_paths(cfg, 1)
+    monkeypatch.setattr(Config, "betas_nifti_url", lambda self, session: url_b)
+    cache_b, part_b = cache_paths(cfg, 1)
+    assert part_a != part_b
+    assert cache_a != cache_b
+    assert part_a.exists() and part_b.exists()
+
+
 def test_different_volumes_invalidate_cache(cfg, range_server, nifti_gz, monkeypatch):
     vols = _volumes()
     url, set_payload, _ = range_server

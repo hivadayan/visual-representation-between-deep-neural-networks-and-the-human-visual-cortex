@@ -7,7 +7,7 @@ Bottom line:
 
 | Claim | Status |
 |---|---|
-| Unit tests (synthetic, offline) | **61 / 61 pass** |
+| Unit tests (synthetic, offline) | **63 / 63 pass** |
 | Session 09 reproduction: 13 trials × 1350 voxels, from committed source | **pass — 15 checks pass, 0 fail, 1 not applicable** |
 | Same matrix as the pre-refactor demo script | **bit-identical (all 13 rows)** |
 | Full 100-image special100 matrix, `(100, 1350)` | **NOT RUN** |
@@ -18,11 +18,11 @@ Windows-10-10.0.26200, data root `C:\Users\Acer\nsd-extract-data`.
 
 ---
 
-## A. Automated tests — 61 passed, 0 failed
+## A. Automated tests — 63 passed, 0 failed
 
 ```
 cd nsd-extraction
-python -m pytest -q       # 61 passed, no network access
+python -m pytest -q       # 63 passed, no network access
 ```
 
 The suite is fully offline: metadata comes from synthetic fixtures, beta
@@ -34,12 +34,14 @@ requests are served by a local `ThreadingHTTPServer` with switchable faults.
 | `tests/test_aggregate.py` | 6 | mean/median/none, SD, uneven counts, wrong image count, row mismatch |
 | `tests/test_betas.py` | 13 | NIfTI header/volumes, truncated prefix, resumable prefix; rejection of short/wrong-range/mid-file-truncated/inconsistent-total/416-inside-file responses; EOF-only acceptance of a 416 at file end; contradictory 416 totals rejected; `/300` scaling |
 | `tests/test_design.py` | 7 | session/volume arithmetic, ids from `subjectim[masterordering-1]`, 3 reps, subset ordering, CSV cross-check exact/off-by-one |
-| `tests/test_extract.py` | 8 | requested volumes, cache reuse, cache invalidation, **beta-variant/source cache isolation**, structural cache rejection, atlas/beta grid mismatch rejection, every-session grid check, trial assembly preserves frame order |
-| `tests/test_io_remote.py` | 14 | exact/block-boundary reads; rejection of short/wrong/ignored range responses; 416 handling; header parser; **validated resumed downloads** (valid resume, incorrect resume offset, truncated response, unexpected/inconsistent file size, preserved valid cached file) |
+| `tests/test_extract.py` | 9 | requested volumes, cache reuse, cache invalidation, **beta-variant and changed-source-URL cache/prefix isolation**, structural cache rejection, atlas/beta grid mismatch rejection, every-session grid check, trial assembly preserves frame order |
+| `tests/test_io_remote.py` | 15 | exact/block-boundary reads; rejection of short/wrong/ignored range responses; 416 handling; header parser; **validated resumed downloads** (valid resume, incorrect resume offset, truncated response, unexpected/inconsistent file size, preserved valid cached file, **corrupted but correctly sized `.part` never promoted**) |
 | `tests/test_outputs.py` | 6 | synthetic end-to-end output writing (4 images × 3 reps, multi-session, known voxels): row alignment and separate `trial_responses.npy`; restricted-run and `--method none` trial rows; HDF5/NIfTI mismatch blocks publication; shape/id mismatch blocks publication; **stale `rep_sd.npy` removed when switching aggregation** |
 | `tests/test_roi.py` | 7 | label selection/validation, shape and affine mismatch rejection, per-label counts |
 
-Corrective review (v0.3.0 follow-up): fixed strict validation of resumed metadata downloads (`io_remote.download`), beta-source/variant cache isolation including compressed-prefix paths and source metadata in signatures (`extract.py`), and removal of stale non-applicable outputs such as `rep_sd.npy` across aggregation changes (`pipeline.py`). Source manifest and validation reports now record beta/processing identity and validation context (skipped vs executed/network checks).
+Corrective review (v0.3.0 follow-up): fixed strict validation of resumed metadata downloads (`io_remote.download`), beta-source/variant cache isolation including compressed-prefix paths and source metadata in signatures (`extract.py`), and removal of stale non-applicable outputs such as `rep_sd.npy` across aggregation changes (`pipeline.py`). Source manifest and validation reports record beta/processing identity and validation context (skipped vs executed/network checks).
+
+Final cache-integrity corrections (v5): compressed-prefix cache paths now include exact source URL identity (in addition to subject/space/variant/session) so changed source URLs cannot reuse incompatible bytes (`extract.py`), and `io_remote.download()` never promotes a complete-sized `.part` on byte count alone (trusted checksum verification when provided; otherwise safe redownload), preventing acceptance of corrupted but correctly sized partial files. Session-09 pilot re-reproduced offline with existing real-data prefix copied to the new URL-hashed cache path: 21 pass, 0 fail, 2 skip, `dataset published: True`, `scientifically_validated: False`.
 
 Nothing is mocked in a way that hides a real failure: the NIfTI path in
 `test_extract.py` writes and then streams a genuine gzipped file over HTTP.

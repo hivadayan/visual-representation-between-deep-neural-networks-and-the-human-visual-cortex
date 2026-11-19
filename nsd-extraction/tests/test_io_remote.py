@@ -176,3 +176,23 @@ def test_download_preserves_valid_cached_file(range_server, tmp_path):
     out = download(url, dest, expected_size=len(payload), attempts=1)
     assert out == dest
     assert dest.read_bytes() == payload
+
+
+def test_download_rejects_corrupted_complete_sized_part(range_server, tmp_path):
+    """A complete-sized .part with wrong bytes must never be promoted."""
+    payload = b"correct-payload-" * 80
+    corrupt = b"CORRUPT-payload-" * 80
+    assert len(corrupt) == len(payload)
+    assert corrupt != payload
+
+    url, set_payload, _ = range_server
+    set_payload(payload)
+    dest = tmp_path / "meta.bin"
+    part = dest.with_suffix(".bin.part")
+    part.write_bytes(corrupt)
+
+    out = download(url, dest, expected_size=len(payload), attempts=2)
+    assert out == dest
+    assert dest.read_bytes() == payload
+    assert dest.read_bytes() != corrupt
+    assert not part.exists()

@@ -45,11 +45,13 @@ def cache_paths(cfg: Config, session: int) -> tuple[Path, Path]:
     """Paths for one session's extracted cache and its compressed source prefix.
 
     The compressed prefix is a resumable copy of a specific remote beta file, so
-    its path must identify that source exactly. Reusing a prefix across beta
-    variants/subjects/spaces would let bytes from one source be decoded as
-    another.
+    its path must identify that source exactly. The path therefore includes the
+    exact source URL identity as well as subject/space/variant/session, ensuring
+    that bytes from a different source can never be reused.
     """
-    stem = f"betas_{cfg.space}_{cfg.beta_variant}_session{int(session):02d}"
+    url = cfg.betas_nifti_url(session)
+    src = hashlib.sha1(url.encode("utf-8")).hexdigest()[:12]
+    stem = f"betas_{cfg.space}_{cfg.beta_variant}_session{int(session):02d}_{src}"
     return (
         cfg.cache_dir / f"{stem}_v1.npz",
         cfg.cache_dir / f"{stem}.nii.gz.part",
