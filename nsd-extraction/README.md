@@ -16,12 +16,13 @@ stops at a validated response matrix.
 | Item | State |
 |---|---|
 | Full pipeline (design → ROI → betas → trials → average → outputs) | implemented |
-| Unit tests (synthetic, offline) | 63 passing |
-| Subject 01 / session 09 reproduction (13 trials × 1350 voxels) | **passes all essential checks, bit-identical to the earlier pilot** |
-| Full 100-image run across 30 sessions | **not completed** (≈10 GB of streaming); see `docs/VALIDATION.md` for the definitive state |
+| Unit tests (synthetic, offline) | 66 passing |
+| Subject 01 / session 09 reproduction (13 trials × 1350 voxels) | **pass — 21 pass, 0 fail, 2 skip** (offline pilot; HDF5 cross-check skipped) |
+| Full 100-image run across 30 sessions | **completed and published**: `trial_responses.npy` `(300, 1350)`, `fmri_v1.npy` `(100, 1350)`, `image_ids.npy` 100 ids |
+| Full-run validation | **22 pass, 0 fail, 0 skip**; `published: True`, `scientifically_validated: True` |
 
-The full run is deliberately not claimed as validated until it has completed
-with zero failed and zero skipped checks. See `docs/VALIDATION.md`.
+See `docs/VALIDATION.md` for the definitive real-data results and remaining
+sampling/scientific caveats.
 
 ## Install
 
@@ -103,7 +104,7 @@ file that looks like a valid matrix.
 ## Validation
 
 ```bash
-python -m pytest            # 63 synthetic tests, no network
+python -m pytest            # 66 synthetic tests, no network
 ```
 
 `validation_report.json` records three states. A check that was not executed

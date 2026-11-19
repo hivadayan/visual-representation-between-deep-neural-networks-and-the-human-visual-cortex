@@ -134,10 +134,18 @@ def download(
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists() and not force:
-        if expected_size is None or dest.stat().st_size == expected_size:
+        if expected_size is not None and dest.stat().st_size != expected_size:
+            # An existing file with the wrong size is not a valid cache.
+            dest.unlink()
+        elif expected_sha256 is not None:
+            # A trusted checksum is supplied: verify before reusing the cached file.
+            if sha256_file(dest) == expected_sha256:
+                return dest
+            dest.unlink()
+        else:
+            # No trusted checksum available: size/existence match is preserved but
+            # does not constitute cryptographic integrity verification.
             return dest
-        # An existing file with the wrong size is not a valid cache.
-        dest.unlink()
 
     tmp = dest.with_suffix(dest.suffix + ".part")
     if force and tmp.exists():

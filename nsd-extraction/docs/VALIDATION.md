@@ -7,22 +7,22 @@ Bottom line:
 
 | Claim | Status |
 |---|---|
-| Unit tests (synthetic, offline) | **63 / 63 pass** |
-| Session 09 reproduction: 13 trials × 1350 voxels, from committed source | **pass — 15 checks pass, 0 fail, 1 not applicable** |
-| Same matrix as the pre-refactor demo script | **bit-identical (all 13 rows)** |
-| Full 100-image special100 matrix, `(100, 1350)` | **NOT RUN** |
-| Extraction scientifically validated | **NO — not claimed** (the full run has not been executed, so one essential check is still unrun) |
+| Unit tests (synthetic, offline) | **66 / 66 pass** |
+| Session 09 reproduction: 13 trials × 1350 voxels, from committed source | **pass — 21 checks pass, 0 fail, 2 skip** (offline pilot; HDF5 cross-check skipped, session-restricted aggregation not applicable) |
+| Full 100-image special100 matrix, `(100, 1350)` | **RUN AND PUBLISHED** (300 trials × 1350 voxels unaggregated, 100 images × 1350 voxels averaged) |
+| Full-run validation report | **22 pass, 0 fail, 0 skip**; `dataset published: True`; `scientifically_validated: True` |
+| Extraction scientifically validated | **YES for this full subject-01 / special100 / V1 run**, with the sampling/caveat limits in section C |
 
 Environment of the recorded run: Python 3.10.11, numpy 2.2.6,
 Windows-10-10.0.26200, data root `C:\Users\Acer\nsd-extract-data`.
 
 ---
 
-## A. Automated tests — 63 passed, 0 failed
+## A. Automated tests — 66 passed, 0 failed
 
 ```
 cd nsd-extraction
-python -m pytest -q       # 63 passed, no network access
+python -m pytest -q       # 66 passed, no network access
 ```
 
 The suite is fully offline: metadata comes from synthetic fixtures, beta
@@ -35,13 +35,15 @@ requests are served by a local `ThreadingHTTPServer` with switchable faults.
 | `tests/test_betas.py` | 13 | NIfTI header/volumes, truncated prefix, resumable prefix; rejection of short/wrong-range/mid-file-truncated/inconsistent-total/416-inside-file responses; EOF-only acceptance of a 416 at file end; contradictory 416 totals rejected; `/300` scaling |
 | `tests/test_design.py` | 7 | session/volume arithmetic, ids from `subjectim[masterordering-1]`, 3 reps, subset ordering, CSV cross-check exact/off-by-one |
 | `tests/test_extract.py` | 9 | requested volumes, cache reuse, cache invalidation, **beta-variant and changed-source-URL cache/prefix isolation**, structural cache rejection, atlas/beta grid mismatch rejection, every-session grid check, trial assembly preserves frame order |
-| `tests/test_io_remote.py` | 15 | exact/block-boundary reads; rejection of short/wrong/ignored range responses; 416 handling; header parser; **validated resumed downloads** (valid resume, incorrect resume offset, truncated response, unexpected/inconsistent file size, preserved valid cached file, **corrupted but correctly sized `.part` never promoted**) |
+| `tests/test_io_remote.py` | 18 | exact/block-boundary reads; rejection of short/wrong/ignored range responses; 416 handling; header parser; **validated resumed downloads** (valid resume, incorrect resume offset, truncated response, unexpected/inconsistent file size, preserved valid cached file, corrupted but correctly sized `.part` never promoted); **existing-file checksum enforcement** (valid cached file preserved, corrupted same-size file redownloaded, wrong-size file redownloaded) |
 | `tests/test_outputs.py` | 6 | synthetic end-to-end output writing (4 images × 3 reps, multi-session, known voxels): row alignment and separate `trial_responses.npy`; restricted-run and `--method none` trial rows; HDF5/NIfTI mismatch blocks publication; shape/id mismatch blocks publication; **stale `rep_sd.npy` removed when switching aggregation** |
 | `tests/test_roi.py` | 7 | label selection/validation, shape and affine mismatch rejection, per-label counts |
 
 Corrective review (v0.3.0 follow-up): fixed strict validation of resumed metadata downloads (`io_remote.download`), beta-source/variant cache isolation including compressed-prefix paths and source metadata in signatures (`extract.py`), and removal of stale non-applicable outputs such as `rep_sd.npy` across aggregation changes (`pipeline.py`). Source manifest and validation reports record beta/processing identity and validation context (skipped vs executed/network checks).
 
 Final cache-integrity corrections (v5): compressed-prefix cache paths now include exact source URL identity (in addition to subject/space/variant/session) so changed source URLs cannot reuse incompatible bytes (`extract.py`), and `io_remote.download()` never promotes a complete-sized `.part` on byte count alone (trusted checksum verification when provided; otherwise safe redownload), preventing acceptance of corrupted but correctly sized partial files. Session-09 pilot re-reproduced offline with existing real-data prefix copied to the new URL-hashed cache path: 21 pass, 0 fail, 2 skip, `dataset published: True`, `scientifically_validated: False`.
+
+Final existing-file checksum fix (v6): `io_remote.download()` now validates `expected_sha256` on an existing destination before returning it; a corrupted same-size file is invalidated and safely redownloaded, and the replacement is checksum-verified again before publication. Valid cached files with a matching checksum are preserved. When no trusted checksum is supplied, size/existence matching is retained but explicitly not treated as cryptographic verification. Regression tests cover valid cached files, corrupted same-size files, wrong-size files, and supplied checksums.
 
 Nothing is mocked in a way that hides a real failure: the NIfTI path in
 `test_extract.py` writes and then streams a genuine gzipped file over HTTP.
@@ -74,14 +76,51 @@ reproduction. The extraction/value-computation path for selected volumes is
 unchanged by these fixes, but bit-identity to the overwritten prior pilot
 artifacts was not re-verified here because this reproduction replaced them.
 
-## C. Checks that were not run
+## B2. Full real-data run — subject 01 / special100 / 30 sessions (completed)
+
+```
+$env:PYTHONPATH = "src"
+$env:NSD_DATA_ROOT = "C:\Users\Acer\nsd-extract-data"
+python -m nsd_extract.cli extract          # network HDF5 cross-check enabled
+```
+
+Actual result: **22 pass, 0 fail, 0 skip**; `dataset published: True`;
+`scientifically_validated: True`. Output directory:
+`C:\Users\Acer\nsd-extract-data\processed\subj01_special100_v1\`.
+Full log: `C:\Users\Acer\AppData\Local\Temp\opencode\special100_full.log`.
+
+Outputs verified from disk (independent of the JSON report):
+
+- `trial_responses.npy`: `(300, 1350)`, float32, finite, no all-zero rows.
+- `fmri_v1.npy`: `(100, 1350)`, float32, finite.
+- `image_ids.npy`: 100 unique 1-based nsdIds, in matrix row order.
+- `rep_sd.npy`: `(100, 1350)`; `roi_v1_mask.npz`: mask `(81, 104, 83)`,
+  `voxels` `(1350, 3)`. **`V = 1350` was obtained from the saved validated ROI
+  mask**, not hardcoded.
+- `trial_manifest.csv`: 300 rows, 30 sessions, 100 images × exactly 3
+  repetitions each (`rep_index` 0/1/2 per image), `image_index` 0–99.
+- `image_metadata.csv`: 100 rows, `nsd_id` order identical to `image_ids.npy`.
+- Matrix ordering: every `fmri_v1.npy` row equals the mean of its three
+  corresponding `trial_responses.npy` rows (max abs discrepancy **0**).
+- Beta scaling: `trial_responses * 300` is int16-valued to within float32
+  rounding (max residual `5.65e-4`), consistent with NSD `/300` scaling.
+- Network HDF5 cross-check passed live: 3 trials × 6 voxels, int16,
+  pre-aggregation; all 30 processed sessions matched the ROI voxel grid;
+  mapping against `nsd_stim_info_merged.csv` passed for 100/100 images with 0
+  mismatches; aggregation check passed with `reps [3]`.
+
+Compression/cache note: 29 sessions streamed new compressed beta prefixes and
+session 09 reused its URL-hashed cache (`cache hit
+(betas_fithrf_GLMdenoise_RR)`), confirming that the v5 compressed-prefix source
+identity remains correct on real data.
+
+## C. Checks not exhaustively performed / remaining limits
 
 | Item | Why | Consequence |
 |---|---|---|
-| Full 30-session extraction (`(100, 1350)`) | requires ≈10 GB of streaming, 2–3 h; deliberately deferred | **the deliverable matrix does not exist yet and is not validated** |
-| Cross-session repetition averaging on real data | only 2 of 100 images have all 3 reps inside one session; the other 98 need the full run | aggregation is tested synthetically and on 2 real images, not on the final matrix |
-| HDF5 cross-check at more than 6 voxels / 1 volume | each HDF5 chunk read costs ~2–3 s | the two paths are proven consistent at a sample, not exhaustively |
-| Numerical comparison against `cvnlab/nsdcode` output | MATLAB/`nsdcode` not installed; the official manual is behind the data-access agreement | scaling (`/300`) is taken from `nsdcode` convention, not re-derived |
+| HDF5 cross-check at more than 3 trials × 6 voxels | each HDF5 chunk read costs ~2–3 s | the two access paths are proven consistent at a live 3×6 sample, not exhaustively across all 300×1350 values |
+| Numerical comparison against `cvnlab/nsdcode` output | MATLAB/`nsdcode` not installed; official manual is behind the data-access agreement | scaling (`/300`) is taken from `nsdcode` convention and checked for int16 round-trip, not re-derived from MATLAB |
+| DNN features / RSA | explicitly out of scope for this task | no representational-similarity analysis was started |
 
 ## D. Known limitations
 
@@ -95,16 +134,18 @@ artifacts was not re-verified here because this reproduction replaced them.
   sequentially (it is) and on a stable `COMPRESSION_ESTIMATE` (over-estimates
   are safe; under-estimates trigger a retry with a larger prefix).
 
-## E. What would count as full scientific validation
+## E. Full scientific validation — achieved for this run
 
-Run `python -m nsd_extract.cli extract` to completion, then confirm in
-`validation_report.json`:
+The completed run's `validation_report.json` confirms:
 
-1. `outputs.matrix_shape == [100, 1350]`;
-2. `summary == {"pass": N, "fail": 0, "skip": 0}` — in particular the
-   cross-session aggregation check must now pass rather than skip;
-3. `scientifically_validated == true`.
+1. `outputs.matrix_shape == [100, 1350]` and
+   `outputs.trial_matrix_shape == [300, 1350]`;
+2. `summary == {"pass": 22, "fail": 0, "skip": 0}`;
+3. `published == true` and `scientifically_validated == true`;
+4. `validation_context.network_check_enabled == true`,
+   `hdf5_cross_check_status == "pass"`, and no skipped/failed checks.
 
-Only then may the matrix be described as validated. Until that run exists, the
-correct statement is: *the extraction pipeline is implemented and verified on
-one session, and the full matrix has not been produced.*
+The matrix may therefore be described as **published and scientifically
+validated for subject 01 / special100 / V1 / `betas_fithrf_GLMdenoise_RR`**,
+subject to the sampling limits in section C and the scientific caveats in
+section D. No RSA or DNN feature extraction has been performed.

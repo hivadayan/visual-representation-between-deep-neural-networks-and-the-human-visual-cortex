@@ -7,6 +7,7 @@ import pytest
 from nsd_extract import io_remote
 from nsd_extract.io_remote import (
     HTTPRangeFile, RangeRequestError, _parse_content_range, download,
+    sha256_file,
 )
 
 
@@ -196,3 +197,49 @@ def test_download_rejects_corrupted_complete_sized_part(range_server, tmp_path):
     assert dest.read_bytes() == payload
     assert dest.read_bytes() != corrupt
     assert not part.exists()
+
+
+# ---------------------------------------------------------------------------
+# Existing-file checksum validation (v6): expected_sha256 must be enforced
+# ---------------------------------------------------------------------------
+def test_download_preserves_valid_existing_file_with_checksum(range_server, tmp_path):
+    payload = b"correct!"
+    url, set_payload, _ = range_server
+    set_payload(b"WRONGPAYLOAD")  # server must not be contacted
+    dest = tmp_path / "meta.bin"
+    dest.write_bytes(payload)
+    digest = sha256_file(dest)
+
+    out = download(url, dest, expected_size=len(payload),
+                   expected_sha256=digest, attempts=1)
+    assert out == dest
+    assert dest.read_bytes() == payload
+
+
+def test_download_redownloads_corrupted_existing_file_with_checksum(range_server, tmp_path):
+    payload = b"correct!"
+    url, set_payload, _ = range_server
+    set_payload(payload)
+    dest = tmp_path / "meta.bin"
+    dest.write_bytes(b"corrupt!")  # same size, wrong contents
+    import hashlib
+    digest = hashlib.sha256(payload).hexdigest()
+
+    out = download(url, dest, expected_size=len(payload),
+                   expected_sha256=digest, attempts=2)
+    assert out == dest
+    assert dest.read_bytes() == payload
+    assert dest.read_bytes() != b"corrupt!"
+
+
+def test_download_redownloads_existing_file_with_wrong_size(range_server, tmp_path):
+    payload = b"correct!"
+    url, set_payload, _ = range_server
+    set_payload(payload)
+    dest = tmp_path / "meta.bin"
+    dest.write_bytes(b"too-short")
+
+    out = download(url, dest, expected_size=len(payload), attempts=2)
+    assert out == dest
+    assert dest.read_bytes() == payload
+
