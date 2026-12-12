@@ -90,6 +90,10 @@ class RangeHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         header = self.headers.get("Range")
+        if self.mode == "not_found":
+            self.send_response(404)
+            self.end_headers()
+            return
         if self.mode == "forbidden_416":
             self.send_response(416)
             self.send_header("Content-Range", f"bytes */{len(self.payload)}")
@@ -123,6 +127,12 @@ class RangeHandler(BaseHTTPRequestHandler):
             end = len(self.payload) - 1
         else:
             end = min(int(last), len(self.payload) - 1)
+        if self.mode == "fail_second_block" and start >= 512:
+            # First block (start 0) is served, later blocks fail: used to prove
+            # a mid-read failure does not advance the logical file position.
+            self.send_response(500)
+            self.end_headers()
+            return
         body = self.payload[start:end + 1]
 
         if self.mode == "bad_content_range":

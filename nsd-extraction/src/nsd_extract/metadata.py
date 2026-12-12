@@ -89,7 +89,10 @@ def load_stim_info(path: Path) -> pd.DataFrame:
 
 def load_id_list(path: Path) -> np.ndarray:
     """Read a one-column TSV of **1-based** nsdIds."""
-    values = pd.read_csv(path, header=None, dtype=np.int64).iloc[:, 0].to_numpy()
+    try:
+        values = pd.read_csv(path, header=None, dtype=np.int64).iloc[:, 0].to_numpy()
+    except pd.errors.EmptyDataError as exc:
+        raise MetadataError(f"{path} is empty") from exc
     if values.size == 0:
         raise MetadataError(f"{path} is empty")
     if values.min() < 1 or values.max() > N_IMAGES_TOTAL:

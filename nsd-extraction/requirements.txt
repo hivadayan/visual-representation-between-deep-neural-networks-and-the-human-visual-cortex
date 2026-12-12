@@ -5,3 +5,6 @@ h5py>=3.9
 nibabel>=5.0
 requests>=2.31
 pytest>=8.0
+Pillow>=9.0
+# For rsa-vgg16, also install matching CPU/GPU torch and torchvision builds:
+# python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
