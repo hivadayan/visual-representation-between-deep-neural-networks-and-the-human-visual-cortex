@@ -37,12 +37,46 @@ def build_parser() -> argparse.ArgumentParser:
                          help="ignore cached session extracts")
         cmd.add_argument("--offline", action="store_true",
                          help="skip the network-dependent HDF5 cross-check")
+    rsa = sub.add_parser("rsa-vgg16", help="fetch special100 images and compare VGG16 layers with V1")
+    rsa.add_argument("--fetch-only", action="store_true",
+                     help="retrieve and verify stimuli without loading PyTorch")
+    rsa.add_argument("--source", default=None,
+                     help="NSD HDF5 source URL (or local file for offline use)")
+    rsa.add_argument("--batch-size", type=int, default=4)
+    rsa.add_argument("--device", default="cpu", help="PyTorch device (default: cpu)")
+    rsa.add_argument("--pool-size", type=int, default=7)
+    rsa.add_argument("--weights-path", default=None,
+                     help="local torchvision VGG16 state_dict when online weights are unavailable")
+    rsa.add_argument("--fetch-weights", action="store_true",
+                     help="retrieve official VGG16 weights from PyTorch's S3 mirror using verified ranges")
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     cfg = Config()
+
+    if args.command == "rsa-vgg16":
+        from .rsa import run_vgg16_rsa
+        from .stimuli import STIMULI_URL
+
+        if args.fetch_weights and args.weights_path:
+            parser.error("--fetch-weights and --weights-path are mutually exclusive")
+        weights_path = args.weights_path
+        if args.fetch_weights:
+            from .model_weights import fetch_vgg16_weights
+
+            weights_path = fetch_vgg16_weights(
+                cfg.raw_dir / "models" / "vgg16-397923af.pth")
+        result = run_vgg16_rsa(
+            cfg.processed_dir, cfg.raw_dir / "stimuli" / "nsd",
+            source=args.source or STIMULI_URL, batch_size=args.batch_size,
+            device=args.device, pool_size=args.pool_size,
+            fetch_only=args.fetch_only, weights_path=weights_path,
+        )
+        print(result)
+        return 0
 
     if args.command == "fetch":
         print(f"fetching inputs for {cfg.subject_tag} into {cfg.raw_dir}")

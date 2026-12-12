@@ -8,18 +8,24 @@ Target of this repository: **subject 01**, **special100** images, **V1**,
 processed `betas_fithrf_GLMdenoise_RR`, final shape **`(100, 1350)`**
 (images × voxels, percent signal change).
 
-No DNN feature extraction and no RSA is implemented here — this repository
-stops at a validated response matrix.
+The original pipeline produces the validated response matrix. An optional
+second-stage command now fetches **only its 100 matching NSD stimulus images**
+and compares VGG16 convolutional-layer RDMs against a V1 RDM.
 
 ## Status
 
 | Item | State |
 |---|---|
 | Full pipeline (design → ROI → betas → trials → average → outputs) | implemented |
-| Unit tests (synthetic, offline) | 66 passing |
+| Unit tests (synthetic, offline) | 109 passing with PyTorch installed (including the new RSA/retrieval tests) |
 | Subject 01 / session 09 reproduction (13 trials × 1350 voxels) | **pass — 21 pass, 0 fail, 2 skip** (offline pilot; HDF5 cross-check skipped) |
 | Full 100-image run across 30 sessions | **completed and published**: `trial_responses.npy` `(300, 1350)`, `fmri_v1.npy` `(100, 1350)`, `image_ids.npy` 100 ids |
 | Full-run validation | **22 pass, 0 fail, 0 skip**; `published: True`, `scientifically_validated: True` |
+| Stage 2 NSD stimuli | **100/100 retrieved**, 100/100 PNG hashes verified, in `image_ids.npy` order |
+| Stage 2 pretrained VGG16/RSA on real images | **completed**: 13/13 layer RDMs; best layer `conv2_1`, Spearman ρ = 0.354 |
+| Stage 2 V1 reliability | three equal-length single-presentation RDM comparisons: mean ρ = 0.251; assumption-dependent three-repetition reliability ≈ 0.501 |
+| Spatial-pooling sensitivity | `conv2_1` ranks first at 1×1, 7×7 and 14×14; outputs stored separately |
+| Cross-subject RSA | not performed: only subject 01 has a full validated V1 response matrix here |
 
 See `docs/VALIDATION.md` for the definitive real-data results and remaining
 sampling/scientific caveats.
@@ -33,6 +39,13 @@ python -m pip install -r requirements.txt
 
 Python ≥ 3.10. Dependencies: numpy, pandas, scipy, h5py, nibabel, requests;
 pytest for the tests.
+
+For the optional VGG16 stage, install matching PyTorch/torchvision builds
+(CPU example; see PyTorch installation instructions for a GPU build):
+
+```bash
+python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+```
 
 ## Data access
 
@@ -70,6 +83,116 @@ python -m nsd_extract.cli extract
 `PYTHONPATH=src` is required unless the package is installed
 (`python -m pip install -e .` is not configured; use `$env:PYTHONPATH="src"`).
 
+## Stage 2: VGG16 and RSA
+
+With `NSD_DATA_ROOT` pointing at the **full** subject-01/special100/V1 run
+(see above), use:
+
+```bash
+python -m nsd_extract.cli rsa-vgg16 --fetch-only  # images only; no torch needed
+python -m nsd_extract.cli rsa-vgg16 --fetch-weights # also fetch official model weights, then run RSA
+# optional: --batch-size 2 --device cuda --pool-size 7
+# if torchvision's weights host is unavailable: --weights-path path/to/vgg16-397923af.pth
+```
+
+The official torchvision checkpoint is also hosted at
+`https://pytorch.s3.amazonaws.com/models/vgg16-397923af.pth` (553,433,881
+bytes). `--fetch-weights` retrieves it via verified, resumable HTTP ranges
+under `data/raw/models/`. If you download it separately, verify its SHA-256 begins with
+`397923af` and pass its path via `--weights-path`. Never use random weights
+for the reported layer comparison.
+
+The source is the public `nsd_stimuli.hdf5` in NSD's S3 bucket. `imgBrick`
+is a contiguous uncompressed uint8 array; the command verifies its layout,
+then uses HTTP byte ranges to read only the requested 1-based `nsdId - 1`
+indices. The **39.6 GB archive is never downloaded**. Exact RGB pixels are
+saved losslessly under `data/raw/stimuli/nsd/` with per-image hashes and a
+resumable source manifest. Files are loaded in `image_ids.npy` order, checked
+against `image_metadata.csv` and the published `fmri_v1.npy` matrix. An optional
+`--source path/to/nsd_stimuli.hdf5` permits use of a local archive instead.
+
+The analysis uses pretrained `torchvision` VGG16 `IMAGENET1K_V1` weights and
+their official input transform. For each of the 13 convolution stages, the
+post-ReLU output is adaptively averaged onto a 7×7 spatial grid, flattened
+into an **images × features** matrix, and converted into an **images × images**
+RDM (`1 - Pearson correlation` between image feature patterns). The V1 matrix
+is converted to an RDM by the same definition. Spearman correlation of the
+4,950 unique off-diagonal entries ranks the 13 layers.
+
+The separate `data/processed/subj01_special100_v1/rsa_vgg16/` directory stores
+`features_conv*.npy`, `rdm_conv*.npy` (13 each), `rdm_v1.npy`, `image_ids.npy`,
+`layer_scores.csv` and `summary.json`. The original phase-one outputs are not
+modified. Other pooling sizes write to separate `rsa_vgg16_poolN/` directories
+so the 7×7 result is preserved. Feature reuse requires the exact same saved
+image-ID sequence, image source, pooling size, and model checkpoint. Scores
+describe this one subject's V1 and depend on preprocessing and pooling;
+image pairs are not independent observations.
+
+### Actual results (subject 01, special100, V1, 100 images)
+
+| Layer | Spearman ρ | Layer | Spearman ρ |
+|---|---|---|---|
+| conv1_1 | 0.186 | conv3_3 | 0.108 |
+| conv1_2 | 0.100 | conv4_1 | 0.149 |
+| **conv2_1** | **0.354** | conv4_2 | 0.086 |
+| conv2_2 | 0.217 | conv4_3 | 0.050 |
+| conv3_1 | 0.307 | conv5_1 | 0.051 |
+| conv3_2 | 0.215 | conv5_2 | 0.012 |
+| | | conv5_3 | 0.026 |
+
+`conv2_1` has the highest observed 7×7 score, followed by `conv3_1` and
+`conv2_2`; the later layers have much weaker associations. The top-layer
+advantage over `conv3_1` is not established by this single-subject analysis
+(paired stimulus bootstrap interval for their difference crosses zero).
+
+Pooling sensitivity (same images, checkpoint, metric, and V1 matrix):
+
+| Adaptive spatial grid | Highest layer (ρ) | Second layer (ρ) | Output directory |
+|---|---|---|---|
+| 1×1 (global pooling) | `conv2_1` (0.224) | `conv3_1` (0.197) | `rsa_vgg16_pool1/` |
+| 7×7 (baseline) | `conv2_1` (0.354) | `conv3_1` (0.307) | `rsa_vgg16/` |
+| 14×14 (finer grid) | `conv2_1` (0.345) | `conv3_1` (0.301) | `rsa_vgg16_pool14/` |
+
+The ordering of the top two survives these pooling choices, but their score
+magnitudes vary. This does not substitute for validation across subjects:
+only subject 01 has a full V1 response matrix in the local data root, and
+other subjects require separate validated fMRI extraction.
+
+**V1 reliability (exploratory):** each of the three single-presentation RDMs
+is compared with the other two, so each comparison uses equal-length halves.
+The three Spearman correlations are 0.273, 0.253 and 0.226 (mean 0.251).
+Extrapolating with Spearman–Brown for **three** repetitions gives reliability
+≈ 0.501, suggesting an approximate model-correlation ceiling of √0.501 ≈
+0.708 **only if** RDM ranks have independent, exchangeable additive noise.
+Because RDM distances and ranks are nonlinear, this is a heuristic, **not an
+empirically measured maximum**. The previously reported 0.73 came from
+incorrectly treating a one-versus-two repetition comparison as equal halves
+and should not be used. Replicate across subjects before generalizing.
+
+
+### Figures
+
+```bash
+PYTHONPATH=src python -m nsd_extract.figures "C:/Users/Acer/nsd-extract-data/processed/subj01_special100_v1/rsa_vgg16"
+```
+
+Writes PNG (220 dpi) and PDF to `rsa_vgg16/figures/` without touching the
+saved arrays:
+
+- `rdm_v1_and_13_layers.*` — V1 plus the 13 layer RDMs, per-panel rank
+  percentile on one shared 0–100 scale, images ordered by hierarchical
+  clustering of the V1 RDM (same order in every panel).
+- `rdm_v1_and_13_layers_raw.*` — raw `1 − r` on one shared scale, showing why
+  raw magnitudes cannot be compared across feature widths.
+- `rdm_rank_differences_vs_v1.*` — per-pair rank difference (layer − V1);
+  descriptive, since the 4,950 pairs are not independent.
+- `rsa_scores_by_layer.*` — ρ per layer and the change from the previous layer.
+
+`--export-pdf-dir <dir>` additionally writes one A4 page per figure with a
+short explanation. `--order native` restores the native image order; whichever
+order is used is saved as `figure_image_order.csv`.
+
+
 ## Outputs
 
 Written to `data/processed/<run_tag>/` (`run_tag` =
@@ -104,7 +227,7 @@ file that looks like a valid matrix.
 ## Validation
 
 ```bash
-python -m pytest            # 66 synthetic tests, no network
+python -m pytest            # 113 synthetic/offline tests with torch, no network
 ```
 
 `validation_report.json` records three states. A check that was not executed
@@ -141,6 +264,9 @@ src/nsd_extract/
   validate.py    check runner and JSON report
   pipeline.py    orchestration
   cli.py         command line entry point
+  stimuli.py     range-based retrieval of the selected NSD stimulus pixels
+  rsa.py         VGG16 feature matrices, layer RDMs and V1 comparisons
+  model_weights.py  verified/resumable official VGG16 checkpoint retrieval
 tests/           synthetic, offline
 docs/            decisions and validation report
 ```

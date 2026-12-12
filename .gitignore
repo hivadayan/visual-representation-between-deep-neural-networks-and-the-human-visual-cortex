@@ -17,3 +17,7 @@ __pycache__/
 venv/
 build/
 dist/
+
+# OpenCode Review loop generated reports
+.review-loop/
+.coverage

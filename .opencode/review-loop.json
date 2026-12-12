@@ -1,0 +1,17 @@
+{
+  "developer_model": "opencode/deepseek-v4.1-flash-free",
+  "reviewer_model": "opencode/big-pickle",
+  "target_score": 90,
+  "max_iterations": 20,
+  "stall_limit": 4,
+  "model_timeout_seconds": 2700,
+  "check_timeout_seconds": 600,
+  "validation": {
+    "tests": ["python", "-m", "pytest", "-c", "nsd-extraction/pytest.ini", "--junitxml={junit}", "--cov=nsd-extraction/src", "--cov-report=xml:{coverage_xml}"],
+    "lint": ["python", "-m", "ruff", "check", "nsd-extraction"],
+    "types": ["python", "-m", "mypy", "--ignore-missing-imports", "nsd-extraction/src"],
+    "integrity": ["python", "-m", "pytest", "-c", "nsd-extraction/pytest.ini", "-q", "nsd-extraction/tests/test_thesis_invariants.py", "--junitxml={integrity_junit}"],
+    "required_integrity_keywords": ["alignment", "repetition", "rdm", "leakage", "determinism"],
+    "minimum_coverage_percent": 80
+  }
+}

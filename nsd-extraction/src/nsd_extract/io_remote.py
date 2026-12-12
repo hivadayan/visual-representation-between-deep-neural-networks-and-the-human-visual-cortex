@@ -172,10 +172,6 @@ def download(
                             return dest
                         tmp.unlink(missing_ok=True)
                         have = 0
-                    if expected_size is not None and known_total != expected_size:
-                        raise RangeRequestError(
-                            f"remote total {known_total} != expected {expected_size}"
-                        )
 
                 headers = {"Range": f"bytes={have}-"} if have else {}
                 with session.get(url, headers=headers, stream=True,
@@ -240,31 +236,30 @@ def download(
                             raise RangeRequestError(
                                 f"unexpected HTTP {r.status_code} for full download"
                             )
+                        full_total: Optional[int] = None
                         if r.status_code == 206:
-                            got_start, got_end, total = _parse_content_range(
+                            got_start, got_end, full_total = _parse_content_range(
                                 r.headers.get("Content-Range")
                             )
                             if got_start != 0:
                                 raise RangeRequestError(
                                     f"full download started at offset {got_start}"
                                 )
-                            expected_span = got_end - got_start + 1
+                            full_span: Optional[int] = got_end - got_start + 1
                         else:
-                            total = None
-                            cl = _content_length(r.headers)
-                            expected_span = cl
-                        if 'total' in locals() and total is not None:
+                            full_span = _content_length(r.headers)
+                        if full_total is not None:
                             if known_total is None:
-                                known_total = total
-                            elif total != known_total:
+                                known_total = full_total
+                            elif full_total != known_total:
                                 tmp.unlink(missing_ok=True)
                                 raise RangeRequestError(
-                                    f"remote file size changed: {known_total} -> {total}"
+                                    f"remote file size changed: {known_total} -> {full_total}"
                                 )
                         cl = _content_length(r.headers)
-                        if expected_span is not None and cl is not None and cl != expected_span:
+                        if full_span is not None and cl is not None and cl != full_span:
                             raise RangeRequestError(
-                                f"Content-Length {cl} != expected span {expected_span}"
+                                f"Content-Length {cl} != expected span {full_span}"
                             )
                         if expected_size is not None and known_total is not None \
                                 and known_total != expected_size:
@@ -272,7 +267,7 @@ def download(
                             raise RangeRequestError(
                                 f"remote total {known_total} != expected {expected_size}"
                             )
-                        _stream_to_file(r, tmp, offset=0, expected=expected_span)
+                        _stream_to_file(r, tmp, offset=0, expected=full_span)
 
                 final_size = tmp.stat().st_size if tmp.exists() else 0
                 if expected_size is not None and final_size != expected_size:
@@ -317,16 +312,45 @@ def sha256_file(path: Path, block: int = 1 << 20) -> str:
 
 
 def head_size(url: str, session: Optional[requests.Session] = None) -> int:
-    """Return Content-Length for ``url`` (HEAD, with a Range fallback)."""
+    """Return the remote file size without reading the file body.
+
+    A HEAD request is tried first. Some S3 endpoints omit ``Content-Length`` on
+    HEAD, so the fallback asks for a single byte with a ``Range`` request and
+    reads only the response headers. The body is never consumed: if a server
+    ignores ``Range``, closing the streamed response prevents downloading a
+    multi-hundred-megabyte beta file just to learn its size.
+    """
     own = session is None
     session = session or new_session()
     try:
         r = session.head(url, timeout=60, allow_redirects=True)
-        if r.status_code == 200 and "Content-Length" in r.headers:
-            return int(r.headers["Content-Length"])
-        r = session.get(url, headers={"Range": "bytes=0-0"}, timeout=60)
-        r.raise_for_status()
-        return int(r.headers["Content-Range"].split("/")[-1])
+        try:
+            if r.status_code == 200:
+                length = _content_length(r.headers)
+                if length is not None:
+                    return length
+        finally:
+            r.close()
+
+        with session.get(url, headers={"Range": "bytes=0-0"}, timeout=60,
+                         stream=True) as r:
+            if r.status_code == 206:
+                _, _, total = _parse_content_range(r.headers.get("Content-Range"))
+                if total is None:
+                    raise RangeRequestError(
+                        f"server did not report a total size for {url}"
+                    )
+                return total
+            if r.status_code == 200:
+                length = _content_length(r.headers)
+                if length is None:
+                    raise RangeRequestError(
+                        f"no Content-Length and no Content-Range total for {url}"
+                    )
+                return length
+            raise RangeRequestError(
+                f"cannot determine size of {url}: HTTP {r.status_code}"
+            )
     finally:
         if own:
             session.close()
@@ -416,18 +440,22 @@ class HTTPRangeFile(io.RawIOBase):
             return b""
         end = min(self._pos + n, self.size)
         out = bytearray()
-        while self._pos < end:
-            block_idx, block_off = divmod(self._pos, self.block_size)
+        pos = self._pos
+        while pos < end:
+            block_idx, block_off = divmod(pos, self.block_size)
             block = self._get_block(block_idx)
-            take = min(self.block_size - block_off, end - self._pos)
+            take = min(self.block_size - block_off, end - pos)
             if len(block) < block_off + take:
                 # Never advance the position as though bytes were read.
                 raise RangeRequestError(
                     f"block {block_idx} has {len(block)} bytes, needed "
-                    f"{block_off + take} for offset {self._pos}"
+                    f"{block_off + take} for offset {pos}"
                 )
             out += block[block_off : block_off + take]
-            self._pos += take
+            pos += take
+        # Commit the position only once every requested byte was read, so a
+        # failure mid-read leaves the stream exactly where it started.
+        self._pos = pos
         return bytes(out)
 
     def close(self) -> None:  # noqa: D102
@@ -472,7 +500,7 @@ class HTTPRangeFile(io.RawIOBase):
                 self._cache[index] = data
                 self._evict()
                 return data
-            except Exception as exc:
+            except (requests.RequestException, OSError) as exc:
                 last_exc = exc
                 if attempt < 3:
                     time.sleep(0.5 * (2**attempt))
