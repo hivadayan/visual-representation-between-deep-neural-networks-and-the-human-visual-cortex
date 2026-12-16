@@ -143,6 +143,362 @@ def test_full_rsa_output_alignment_offline(tmp_path, monkeypatch):
     assert (out / "summary.json").exists(), "pooling sensitivity must preserve baseline"
 
 
+def test_generalization_reuses_frozen_development_result(tmp_path, monkeypatch):
+    dev, test = tmp_path / "development", tmp_path / "holdout"
+    baseline = dev / "rsa_vgg16"
+    baseline.mkdir(parents=True)
+    test.mkdir()
+    dev_ids = np.arange(1, 101, dtype=np.int32)
+    test_ids = np.arange(101, 126, dtype=np.int32)
+    np.save(baseline / "image_ids.npy", dev_ids)
+    (baseline / "summary.json").write_text(json.dumps({
+        "n_images": 100,
+        "best_layer": {"layer": "conv2_1", "spearman_rho": 0.35},
+        "stimulus_source": rsa.STIMULI_URL,
+        "spatial_pooling": "adaptive average pool 7x7",
+        "weights_sha256": None,
+    }))
+    monkeypatch.setattr(rsa, "aligned_ids",
+                        lambda directory: dev_ids if directory == dev else test_ids)
+    calls = []
+
+    def fake_run(directory, cache, **kwargs):
+        calls.append(directory)
+        return {
+            "n_images": 25,
+            "scores": [{"layer": "conv2_1", "spearman_rho": 0.19},
+                       {"layer": "conv3_1", "spearman_rho": 0.28}],
+        }
+
+    monkeypatch.setattr(rsa, "run_vgg16_rsa", fake_run)
+    monkeypatch.setattr(rsa, "image_bootstrap_interval",
+                        lambda *args: {"lower": 0.1, "upper": 0.4})
+    original_load = rsa.np.load
+
+    def fake_load(path, *args, **kwargs):
+        if Path(path).name.startswith("rdm_"):
+            return np.zeros((25, 25), dtype=np.float32)
+        return original_load(path, *args, **kwargs)
+
+    monkeypatch.setattr(rsa.np, "load", fake_load)
+    result = rsa.run_vgg16_generalization(dev, test, tmp_path / "cache")
+    assert calls == [test], "do not recompute or overwrite historical development RSA"
+    assert result["development_best_layer"] == "conv2_1"
+    assert result["holdout_score_fixed_layer"] == 0.19
+    assert result["holdout_image_bootstrap_interval"]["lower"] == 0.1
+    test_ids[0] = dev_ids[0]
+    with pytest.raises(ValueError, match="overlap"):
+        rsa.run_vgg16_generalization(dev, test, tmp_path / "cache")
+    assert calls == [test], "overlapping test IDs must fail before scoring"
+
+
+def test_holdout_generalization_accepts_14_image_availability_subset(
+        tmp_path, monkeypatch):
+    rsa = pytest.importorskip("nsd_extract.rsa")
+    dev, test = tmp_path / "dev", tmp_path / "test14"
+    (dev / "rsa_vgg16").mkdir(parents=True)
+    (test / "rsa_vgg16").mkdir(parents=True)
+    dev_ids = np.arange(1, 101, dtype=np.int32)
+    test_ids = np.arange(201, 215, dtype=np.int32)
+    np.save(dev / "rsa_vgg16" / "image_ids.npy", dev_ids)
+    (dev / "rsa_vgg16" / "summary.json").write_text(json.dumps({
+        "n_images": 100,
+        "best_layer": {"layer": "conv2_1", "spearman_rho": 0.35},
+        "stimulus_source": rsa.STIMULI_URL,
+        "spatial_pooling": "adaptive average pool 7x7",
+        "weights_sha256": None,
+    }), encoding="utf-8")
+    for name in ("v1", "conv2_1"):
+        np.save(test / "rsa_vgg16" / f"rdm_{name}.npy",
+                np.zeros((14, 14), dtype=np.float32))
+    monkeypatch.setattr(
+        rsa, "aligned_ids",
+        lambda directory: dev_ids if directory == dev else test_ids,
+    )
+    monkeypatch.setattr(rsa, "run_vgg16_rsa", lambda *args, **kwargs: {
+        "n_images": 14,
+        "scores": [{"layer": "conv2_1", "spearman_rho": 0.21}],
+    })
+    monkeypatch.setattr(rsa, "image_bootstrap_interval",
+                        lambda *args: {"lower": 0.0, "upper": 0.4})
+    result = rsa.run_vgg16_generalization(dev, test, tmp_path / "cache")
+    assert result["holdout_images"] == 14
+    assert result["holdout_score_fixed_layer"] == 0.21
+    assert (test / "rsa_vgg16_generalization.json").is_file()
+
+    monkeypatch.setattr(rsa, "aligned_ids", lambda directory: (
+        dev_ids if directory == dev else np.arange(201, 214, dtype=np.int32)
+    ))
+    with pytest.raises(ValueError, match="14- or 25-image holdout"):
+        rsa.run_vgg16_generalization(dev, test, tmp_path / "cache")
+
+
+def test_image_bootstrap_resamples_images_deterministically():
+    rng = np.random.default_rng(42)
+    brain = rsa.correlation_rdm(rng.normal(size=(25, 12)))
+    model = rsa.correlation_rdm(rng.normal(size=(25, 12)))
+    first = rsa.image_bootstrap_interval(brain, model, n_bootstrap=100)
+    second = rsa.image_bootstrap_interval(brain, model, n_bootstrap=100)
+    assert first == second
+    assert first["replicates"] == 100
+    assert first["lower"] <= first["upper"]
+
+
+def test_cross_subject_selection_never_uses_held_out_scores(tmp_path, monkeypatch):
+    ids = np.arange(1, 11, dtype=np.int32)
+    dirs = [tmp_path / f"subj{n:02d}" for n in range(1, 5)]
+    for position, directory in enumerate(dirs):
+        rsa_dir = directory / "rsa_vgg16"
+        rsa_dir.mkdir(parents=True)
+        scores = []
+        for name in rsa.LAYER_NAMES:
+            value = 0.30 if name == "conv2_1" else 0.10
+            if position == 0 and name == "conv5_1":
+                value = 0.90  # held-out subject's own favourite must be ignored
+            scores.append({"layer": name, "spearman_rho": value})
+        (rsa_dir / "summary.json").write_text(json.dumps({"scores": scores}))
+        for name in ("v1", *rsa.LAYER_NAMES):
+            np.save(rsa_dir / f"rdm_{name}.npy", np.zeros((10, 10), dtype=np.float32))
+    monkeypatch.setattr(rsa, "aligned_ids", lambda directory: ids)
+    monkeypatch.setattr(rsa, "image_bootstrap_interval",
+                        lambda *args, **kwargs: {"lower": 0.0, "upper": 1.0})
+    result = rsa.run_cross_subject_rsa(dirs, output_dir=tmp_path / "out",
+                                       n_bootstrap=10)
+    assert result["n_subjects"] == 4
+    assert result["folds"][0]["selected_layer"] == "conv2_1"
+    # Every other fold trains on subject 0, whose conv5_1 score dominates.
+    assert all(fold["selected_layer"] == "conv5_1" for fold in result["folds"][1:])
+    held_out = result["folds"][0]
+    assert held_out["held_out_best_layer_diagnostic"] == "conv5_1"
+    assert held_out["held_out_score"] == 0.30, "fixed layer is scored, not the best"
+    assert (tmp_path / "out" / "cross_subject_rsa.json").is_file()
+    assert (tmp_path / "out" / "cross_subject_folds.json").is_file()
+
+    # Changing only the held-out subject's scores must not change its selection.
+    scores = json.loads((dirs[0] / "rsa_vgg16" / "summary.json").read_text())
+    for row in scores["scores"]:
+        row["spearman_rho"] = 0.95
+    (dirs[0] / "rsa_vgg16" / "summary.json").write_text(json.dumps(scores))
+    again = rsa.run_cross_subject_rsa(dirs, output_dir=tmp_path / "out2",
+                                      n_bootstrap=10)
+    assert again["folds"][0]["selected_layer"] == "conv2_1"
+    assert again["folds"][0]["training_mean_scores"] == held_out["training_mean_scores"]
+
+    with pytest.raises(ValueError, match="at least two"):
+        rsa.run_cross_subject_rsa(dirs[:1], output_dir=tmp_path / "out3")
+    two = rsa.run_cross_subject_rsa(dirs[:2], output_dir=tmp_path / "out3b")
+    assert two["small_sample_warning"], "two-subject folds must be flagged"
+    assert len(two["folds"]) == 2
+
+    swapped = ids[::-1].copy()
+    monkeypatch.setattr(rsa, "aligned_ids",
+                        lambda directory: ids if directory != dirs[1] else swapped)
+    with pytest.raises(ValueError, match="identical image-ID order"):
+        rsa.run_cross_subject_rsa(dirs, output_dir=tmp_path / "out4")
+
+    monkeypatch.setattr(rsa, "aligned_ids", lambda directory: ids)
+    np.save(dirs[1] / "rsa_vgg16" / "rdm_conv1_1.npy",
+            np.ones((10, 10), dtype=np.float32))
+    with pytest.raises(ValueError, match="model RDM conv1_1 differs"):
+        rsa.run_cross_subject_rsa(dirs, output_dir=tmp_path / "out5")
+
+
+def test_paired_layer_comparison_keeps_subjects_paired():
+    tables = [
+        {"conv2_1": 0.40, "conv3_1": 0.20, "conv5_1": 0.10},
+        {"conv2_1": 0.35, "conv3_1": 0.25, "conv5_1": 0.15},
+        {"conv2_1": 0.30, "conv3_1": 0.28, "conv5_1": 0.12},
+        {"conv2_1": 0.05, "conv3_1": 0.04, "conv5_1": 0.10},
+    ]
+    result = rsa.paired_layer_comparison(tables, n_bootstrap=200, seed=7)
+    # Mean rho ranks conv2_1 first even though one subject prefers conv5_1.
+    assert result["better_layer"] == "conv2_1"
+    assert result["worse_layer"] == "conv3_1"
+    assert result["n_subjects"] == 4
+    assert result["subjects_with_better_layer_higher"] == 4
+    assert result["mean_difference"] == pytest.approx(
+        np.mean([t["conv2_1"] - t["conv3_1"] for t in tables])
+    )
+    assert 0 <= result["sign_test_two_sided_p"] <= 1
+    low, high = result["subject_bootstrap_interval"]
+    assert low <= result["mean_difference"] <= high
+    assert rsa.paired_layer_comparison(tables, n_bootstrap=200, seed=7) == result
+
+    # A subject-level preference reversal must be visible in the paired signs.
+    reversed_tables = [dict(t) for t in tables]
+    reversed_tables[3] = {"conv2_1": 0.05, "conv3_1": 0.08, "conv5_1": 0.10}
+    reversed_result = rsa.paired_layer_comparison(reversed_tables, n_bootstrap=50)
+    assert reversed_result["subjects_with_better_layer_higher"] == 3
+    assert reversed_result["per_subject_differences"][3] < 0
+
+    with pytest.raises(ValueError, match="at least two subjects"):
+        rsa.paired_layer_comparison(tables[:1])
+    with pytest.raises(ValueError, match="same layers"):
+        rsa.paired_layer_comparison([tables[0], {"conv2_1": 0.1, "conv3_1": 0.2}])
+    with pytest.raises(ValueError, match="at least two layers"):
+        rsa.paired_layer_comparison([{"conv2_1": 0.1}, {"conv2_1": 0.2}])
+    with pytest.raises(ValueError, match="finite"):
+        rsa.paired_layer_comparison(
+            [{"conv2_1": 0.4, "conv3_1": 0.2}, {"conv2_1": float("nan"), "conv3_1": 0.2}]
+        )
+
+
+def test_holdout_generalization_selects_on_development_only(tmp_path, monkeypatch):
+    rsa = pytest.importorskip("nsd_extract.rsa")
+
+    def models(n, seed):
+        rng = np.random.default_rng(seed)
+        return {name: rsa.correlation_rdm(rng.normal(size=(n, 6)))
+                for name in rsa.LAYER_NAMES}
+
+    def write_run(directory, ids, brain, layer_models, *, pooling="7x7"):
+        rsa_dir = directory / "rsa_vgg16"
+        rsa_dir.mkdir(parents=True, exist_ok=True)
+        np.save(rsa_dir / "image_ids.npy", ids)
+        np.save(rsa_dir / "rdm_v1.npy", brain)
+        scores = []
+        for name in rsa.LAYER_NAMES:
+            np.save(rsa_dir / f"rdm_{name}.npy", layer_models[name])
+            scores.append({"layer": name,
+                           "spearman_rho": rsa.compare_rdms(brain, layer_models[name])})
+        summary = {
+            "n_images": len(ids),
+            "spatial_pooling": f"adaptive average pool {pooling}",
+            "weights_sha256": "abc",
+            "preprocessing": "p",
+            "activation": "a",
+            "distance": "1 - Pearson correlation across features per image pair",
+            "comparison": "Spearman rho of RDM upper triangles, diagonal excluded",
+            "stimulus_source": "s",
+            "scores": scores,
+        }
+        (rsa_dir / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+
+    dev_ids = np.arange(1, 12, dtype=np.int32)
+    hold_ids = np.arange(101, 109, dtype=np.int32)
+    dev_models = models(len(dev_ids), 11)
+    hold_models = models(len(hold_ids), 22)
+    dev_dirs, hold_dirs, mapping = [], [], {}
+
+    for index in range(5):
+        dev = tmp_path / f"subj{index}" / "dev"
+        hold = tmp_path / f"subj{index}" / "hold"
+        favour = "conv3_1" if index == 4 else "conv2_1"
+        dev_brain = 0.9 * dev_models[favour] + 0.1 * dev_models["conv4_1"]
+        hold_brain = 0.8 * hold_models[favour] + 0.2 * hold_models["conv4_1"]
+        write_run(dev, dev_ids, dev_brain, dev_models)
+        write_run(hold, hold_ids, hold_brain, hold_models)
+        dev_dirs.append(dev)
+        hold_dirs.append(hold)
+        mapping[dev] = dev_ids
+        mapping[hold] = hold_ids
+
+    monkeypatch.setattr(rsa, "aligned_ids", lambda directory: mapping[directory])
+    result = rsa.run_cross_subject_holdout_rsa(
+        dev_dirs, hold_dirs, output_dir=tmp_path / "out", n_bootstrap=50,
+    )
+    # Aggregate development selection dominates one subject's own favourite.
+    assert all(fold["selected_layer"] == "conv2_1" for fold in result["folds"])
+    assert result["n_subjects"] == 5
+    assert result["holdout_subset"] == "holdout25"
+    assert result["development_images"] == len(dev_ids)
+    assert result["holdout_images"] == len(hold_ids)
+    assert result["holdout_image_ids"] == hold_ids.tolist()
+    assert result["layer_selection_counts"]["conv2_1"] == 5
+    assert (tmp_path / "out" / "cross_subject_holdout_rsa.json").is_file()
+    assert (tmp_path / "out" / "cross_subject_holdout_folds.json").is_file()
+    fold = result["folds"][0]
+    assert fold["holdout_score"] == pytest.approx(
+        json.loads((hold_dirs[0] / "rsa_vgg16" / "summary.json").read_text()
+                   )["scores"][2]["spearman_rho"]
+    )
+    assert fold["holdout_image_bootstrap_interval"]["replicates"] == 50
+
+    # Replacing a held-out subject's holdout data must not change selection.
+    flipped = 0.95 * hold_models["conv3_1"] + 0.05 * hold_models["conv4_1"]
+    write_run(hold_dirs[0], hold_ids, flipped, hold_models)
+    again = rsa.run_cross_subject_holdout_rsa(
+        dev_dirs, hold_dirs, output_dir=tmp_path / "out2", n_bootstrap=20,
+        holdout_subset="holdout25_first30",
+    )
+    assert again["holdout_subset"] == "holdout25_first30"
+    assert "sessions 1-30" in again["caveat"]
+    assert again["folds"][0]["selected_layer"] == "conv2_1"
+    assert again["folds"][0]["holdout_best_layer_diagnostic"] == "conv3_1"
+    flipped_scores = {
+        row["layer"]: row["spearman_rho"]
+        for row in json.loads(
+            (hold_dirs[0] / "rsa_vgg16" / "summary.json").read_text()
+        )["scores"]
+    }
+    assert again["folds"][0]["holdout_score"] == pytest.approx(
+        flipped_scores["conv2_1"])
+    assert again["folds"][0]["holdout_score"] < flipped_scores["conv3_1"]
+
+    with pytest.raises(ValueError, match="at least two subjects"):
+        rsa.run_cross_subject_holdout_rsa(
+            dev_dirs[:1], hold_dirs[:1], output_dir=tmp_path / "out3")
+    with pytest.raises(ValueError, match="at least two subjects"):
+        rsa.run_cross_subject_holdout_rsa(
+            dev_dirs, hold_dirs[:2], output_dir=tmp_path / "out3b")
+
+    overlapping = dict(mapping)
+    overlap_ids = np.concatenate([hold_ids[:7], dev_ids[:1]])
+    for directory in hold_dirs:
+        overlapping[directory] = overlap_ids
+    monkeypatch.setattr(rsa, "aligned_ids", lambda directory: overlapping[directory])
+    with pytest.raises(ValueError, match="overlap"):
+        rsa.run_cross_subject_holdout_rsa(
+            dev_dirs, hold_dirs, output_dir=tmp_path / "out4")
+
+    other_ids = np.concatenate([hold_ids[:7], [999]])
+    mismatched = dict(mapping)
+    mismatched[hold_dirs[1]] = other_ids
+    monkeypatch.setattr(rsa, "aligned_ids", lambda directory: mismatched[directory])
+    with pytest.raises(ValueError, match="holdout image set"):
+        rsa.run_cross_subject_holdout_rsa(
+            dev_dirs, hold_dirs, output_dir=tmp_path / "out5")
+
+    monkeypatch.setattr(rsa, "aligned_ids", lambda directory: mapping[directory])
+    write_run(dev_dirs[1], dev_ids, 0.9 * dev_models["conv2_1"]
+              + 0.1 * dev_models["conv4_1"], dev_models, pooling="14x14")
+    with pytest.raises(ValueError, match="spatial_pooling"):
+        rsa.run_cross_subject_holdout_rsa(
+            dev_dirs, hold_dirs, output_dir=tmp_path / "out6")
+
+    write_run(dev_dirs[1], dev_ids, 0.9 * dev_models["conv2_1"]
+              + 0.1 * dev_models["conv4_1"], dev_models)
+    summary_path = dev_dirs[1] / "rsa_vgg16" / "summary.json"
+    summary = json.loads(summary_path.read_text())
+    summary["scores"][0]["spearman_rho"] += 0.5
+    summary_path.write_text(json.dumps(summary))
+    with pytest.raises(ValueError, match="disagrees with saved RDMs"):
+        rsa.run_cross_subject_holdout_rsa(
+            dev_dirs, hold_dirs, output_dir=tmp_path / "out7")
+
+
+def test_cross_subject_counts_layer_selections(tmp_path, monkeypatch):
+    ids = np.arange(1, 8, dtype=np.int32)
+    dirs = [tmp_path / f"subj{n:02d}" for n in range(1, 4)]
+    for directory in dirs:
+        rsa_dir = directory / "rsa_vgg16"
+        rsa_dir.mkdir(parents=True)
+        scores = [{"layer": name, "spearman_rho": 0.30 if name == "conv2_1" else 0.10}
+                  for name in rsa.LAYER_NAMES]
+        (rsa_dir / "summary.json").write_text(json.dumps({"scores": scores}))
+        for name in ("v1", *rsa.LAYER_NAMES):
+            np.save(rsa_dir / f"rdm_{name}.npy", np.zeros((7, 7), dtype=np.float32))
+    monkeypatch.setattr(rsa, "aligned_ids", lambda directory: ids)
+    monkeypatch.setattr(rsa, "image_bootstrap_interval",
+                        lambda *args, **kwargs: {"lower": 0.0, "upper": 1.0})
+    result = rsa.run_cross_subject_rsa(dirs, output_dir=tmp_path / "out", n_bootstrap=5)
+    counts = result["layer_selection_counts"]
+    assert set(counts) == set(rsa.LAYER_NAMES)
+    assert counts["conv2_1"] == 3
+    assert sum(counts.values()) == result["n_subjects"]
+    assert result["paired_layer_comparison"]["better_layer"] == "conv2_1"
+
+
 def test_vgg_hooks_capture_thirteen_stages_without_weights(tmp_path, monkeypatch):
     torch = pytest.importorskip("torch")
     models = pytest.importorskip("torchvision.models")

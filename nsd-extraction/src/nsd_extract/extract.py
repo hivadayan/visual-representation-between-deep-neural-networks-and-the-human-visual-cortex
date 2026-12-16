@@ -160,11 +160,23 @@ def extract_session(
     factor = 1.0
     last_error = None
     for _ in range(6):
-        if part.exists():
+        try:
+            if not part.exists():
+                ensure_prefix(url, part, 1 << 20)
             header = read_header_from_prefix(part)
-        else:
-            ensure_prefix(url, part, 1 << 20)
-            header = read_header_from_prefix(part)
+        except zlib.error as exc:
+            # Even a damaged prefix's first blocks may contain a readable
+            # header; handle both early and late gzip corruption.
+            try:
+                part.unlink()
+            except PermissionError as locked:
+                raise RuntimeError(
+                    f"corrupt beta prefix {part} is in use by another process; "
+                    "stop the other extraction before retrying"
+                ) from locked
+            last_error = exc
+            factor = 1.0
+            continue
         if expected_grid is not None:
             _validate_grid(header, expected_grid, "atlas")
         target = int(prefix_target(header, max(vol_list)) * factor)
@@ -173,16 +185,30 @@ def extract_session(
                 f"    session {session:02d}: need volumes up to {max(vol_list)}, "
                 f"prefix target {target / 1e6:.0f} MB"
             )
-        ensure_prefix(url, part, target)
+        ensure_prefix(url, part, target, verbose=verbose)
         try:
             stack = read_nifti_volumes(part, header, vol_list)
             raw = stack[:, mask]
             break
-        except InsufficientPrefix as exc:  # prefix too short: grow and retry
+        except (InsufficientPrefix, zlib.error) as exc:
+            # A killed process or interrupted transfer can leave a partial
+            # prefix with the expected size but invalid gzip blocks.  Do not
+            # append to it: discard only this session's prefix and restart it
+            # through the validated range downloader.
+            if isinstance(exc, zlib.error) and part.exists():
+                try:
+                    part.unlink()
+                except PermissionError as locked:
+                    raise RuntimeError(
+                        f"corrupt beta prefix {part} is in use by another process; "
+                        "stop the other extraction before retrying"
+                    ) from locked
+                factor = 1.0
+            # prefix too short: grow and retry; corrupt prefix: redownload
             last_error = exc
             factor *= 1.25
             if verbose:
-                print(f"      prefix too short ({exc}); extending")
+                print(f"      invalid/short prefix ({exc}); retrying")
     else:
         raise InsufficientPrefix(str(last_error))
 

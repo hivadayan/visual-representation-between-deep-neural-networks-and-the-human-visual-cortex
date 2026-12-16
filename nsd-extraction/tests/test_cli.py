@@ -67,3 +67,163 @@ def test_all_command_fetches_then_runs(calls):
 def test_failed_checks_return_nonzero(monkeypatch):
     monkeypatch.setattr(cli, "run", lambda cfg, **kwargs: {"summary": {"fail": 2}})
     assert cli.main(["extract"]) == 1
+
+
+def test_holdout_subject_uses_isolated_paths(calls):
+    assert cli.main(["extract", "--subject", "2", "--subset", "holdout25"]) == 0
+    cfg, _ = calls["run"][0]
+    assert cfg.run_tag == "subj02_holdout25_v1"
+    assert cfg.roi_dir.name == "subj02"
+    assert cfg.atlas_path != type(cfg)(project_root=cfg.project_root).atlas_path
+
+
+def test_cross_subject_command_builds_subject_paths(tmp_path, monkeypatch):
+    from nsd_extract import rsa
+
+    monkeypatch.setenv("NSD_DATA_ROOT", str(tmp_path))
+    for subject in (1, 2, 3, 4):
+        (tmp_path / "processed" / f"subj{subject:02d}_special100_v1").mkdir(
+            parents=True)
+    seen = {}
+
+    def fake(directories, **kwargs):
+        seen["directories"] = directories
+        seen["kwargs"] = kwargs
+        return {"n_subjects": len(directories)}
+
+    monkeypatch.setattr(rsa, "run_cross_subject_rsa", fake)
+    assert cli.main(["rsa-cross-subject", "--subjects", "1", "2", "3", "4"]) == 0
+    assert [p.name for p in seen["directories"]] == [
+        "subj01_special100_v1", "subj02_special100_v1",
+        "subj03_special100_v1", "subj04_special100_v1",
+    ]
+    assert seen["kwargs"]["output_dir"].name == "cross_subject_special100_v1"
+    assert seen["kwargs"]["n_bootstrap"] == 2000
+
+
+def test_cross_subject_command_requires_existing_subject_data(tmp_path, monkeypatch):
+    monkeypatch.setenv("NSD_DATA_ROOT", str(tmp_path))
+    (tmp_path / "processed" / "subj01_special100_v1").mkdir(parents=True)
+    with pytest.raises(SystemExit):
+        cli.main(["rsa-cross-subject", "--subjects", "1", "2"])
+
+
+def test_cross_subject_holdout_builds_both_path_sets(tmp_path, monkeypatch):
+    from nsd_extract import rsa
+
+    monkeypatch.setenv("NSD_DATA_ROOT", str(tmp_path))
+    for subject in (1, 2):
+        (tmp_path / "processed" / f"subj{subject:02d}_special100_v1").mkdir(
+            parents=True)
+        (tmp_path / "processed" / f"subj{subject:02d}_holdout25_v1").mkdir(
+            parents=True)
+    seen = {}
+
+    def fake(development, holdout, **kwargs):
+        seen["development"] = development
+        seen["holdout"] = holdout
+        seen["kwargs"] = kwargs
+        return {"n_subjects": len(development)}
+
+    monkeypatch.setattr(rsa, "run_cross_subject_holdout_rsa", fake)
+    assert cli.main(["rsa-cross-subject", "--subjects", "1", "2", "--holdout"]) == 0
+    assert [p.name for p in seen["development"]] == [
+        "subj01_special100_v1", "subj02_special100_v1",
+    ]
+    assert [p.name for p in seen["holdout"]] == [
+        "subj01_holdout25_v1", "subj02_holdout25_v1",
+    ]
+    assert seen["kwargs"]["output_dir"].name == "cross_subject_holdout25_v1"
+
+    with pytest.raises(SystemExit):
+        cli.main(["rsa-cross-subject", "--subjects", "1", "2", "--holdout",
+                  "--subset", "holdout25"])
+
+
+def test_cross_subject_holdout_requires_holdout_dirs(tmp_path, monkeypatch):
+    monkeypatch.setenv("NSD_DATA_ROOT", str(tmp_path))
+    for subject in (1, 2):
+        (tmp_path / "processed" / f"subj{subject:02d}_special100_v1").mkdir(
+            parents=True)
+    with pytest.raises(SystemExit):
+        cli.main(["rsa-cross-subject", "--subjects", "1", "2", "--holdout"])
+
+
+def test_extract_first30_holdout_uses_isolated_paths(calls):
+    assert cli.main([
+        "extract", "--subject", "3", "--subset", "holdout25_first30",
+    ]) == 0
+    cfg, _ = calls["run"][0]
+    assert cfg.run_tag == "subj03_holdout25_first30_v1"
+    assert cfg.holdout25_first30_tsv.name == "holdout25_first30.tsv"
+    assert cfg.holdout14_first30_tsv.name == "holdout14_first30.tsv"
+
+
+def test_rsa_generalize_selects_holdout_subset_path(tmp_path, monkeypatch):
+    from nsd_extract import rsa
+
+    monkeypatch.setenv("NSD_DATA_ROOT", str(tmp_path))
+    seen = {}
+
+    def fake(development, holdout, cache, **kwargs):
+        seen["development"] = development
+        seen["holdout"] = holdout
+        return {"holdout_images": 25}
+
+    monkeypatch.setattr(rsa, "run_vgg16_generalization", fake)
+    assert cli.main([
+        "rsa-generalize", "--holdout-subset", "holdout25_first30",
+    ]) == 0
+    assert seen["development"].name == "subj01_special100_v1"
+    assert seen["holdout"].name == "subj01_holdout25_first30_v1"
+
+    assert cli.main([
+        "rsa-generalize", "--holdout-subset", "holdout14_first30",
+    ]) == 0
+    assert seen["holdout"].name == "subj01_holdout14_first30_v1"
+
+    with pytest.raises(SystemExit):
+        cli.main([
+            "rsa-generalize", "--holdout-subset", "holdout25_first30",
+            "--holdout-dir", str(tmp_path / "custom"),
+        ])
+
+
+def test_cross_subject_holdout_supports_first30_subsets(tmp_path, monkeypatch):
+    from nsd_extract import rsa
+
+    monkeypatch.setenv("NSD_DATA_ROOT", str(tmp_path))
+    for subject in (1, 2):
+        (tmp_path / "processed" / f"subj{subject:02d}_special100_v1").mkdir(
+            parents=True)
+        (tmp_path / "processed" / f"subj{subject:02d}_holdout25_first30_v1").mkdir(
+            parents=True)
+    seen = {}
+
+    def fake(development, holdout, **kwargs):
+        seen["development"] = development
+        seen["holdout"] = holdout
+        seen["kwargs"] = kwargs
+        return {"n_subjects": len(development)}
+
+    monkeypatch.setattr(rsa, "run_cross_subject_holdout_rsa", fake)
+    assert cli.main([
+        "rsa-cross-subject", "--subjects", "1", "2", "--holdout",
+        "--holdout-subset", "holdout25_first30",
+    ]) == 0
+    assert [p.name for p in seen["holdout"]] == [
+        "subj01_holdout25_first30_v1", "subj02_holdout25_first30_v1",
+    ]
+    assert seen["kwargs"]["holdout_subset"] == "holdout25_first30"
+    assert seen["kwargs"]["output_dir"].name == "cross_subject_holdout25_first30_v1"
+
+    with pytest.raises(SystemExit):
+        cli.main([
+            "rsa-cross-subject", "--subjects", "1", "2",
+            "--holdout-subset", "holdout25_first30",
+        ])
+    with pytest.raises(SystemExit):
+        cli.main([
+            "rsa-cross-subject", "--subjects", "1", "2", "--holdout",
+            "--holdout-subset", "holdout14_first30",
+        ])  # directories do not exist

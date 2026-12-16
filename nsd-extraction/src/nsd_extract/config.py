@@ -17,6 +17,12 @@ TRIALS_PER_SESSION = 750
 N_TRIALS_TOTAL = N_SESSIONS * TRIALS_PER_SESSION  # 30,000
 N_IMAGES_TOTAL = 73_000
 
+# Publicly complete session coverage for all participants stops at session 30
+# for subjects 04 and 08; this defines the shared first-30-session eligibility.
+FIRST30_SESSIONS = 30
+SUBSETS = ("special100", "holdout25", "holdout25_first30", "holdout14_first30")
+HOLDOUT_SUBSETS = ("holdout25", "holdout25_first30", "holdout14_first30")
+
 
 @dataclass(frozen=True)
 class Config:
@@ -42,7 +48,7 @@ class Config:
     beta_variant:
         Beta directory under ``nsddata_betas/ppdata/subjXX/func1pt8mm``.
     subset:
-        Image subset name; only ``special100`` is implemented.
+        Image subset name; one of ``SUBSETS``.
     beta_scaling:
         Divisor that converts stored int16 beta weights to percent signal
         change (NSD convention: 300).
@@ -58,6 +64,10 @@ class Config:
     roi_labels: tuple[int, ...] = (1, 2)
     beta_variant: str = "betas_fithrf_GLMdenoise_RR"
     subset: str = "special100"
+    holdout_seed: int = 20261212
+    holdout_size: int = 25
+    first30_seed: int = 20261216
+    first30_sessions: int = FIRST30_SESSIONS
     beta_scaling: float = 300.0
     # Optional suffix so a restricted re-run (e.g. one session) writes to its
     # own processed directory instead of overwriting the full-run outputs.
@@ -92,7 +102,10 @@ class Config:
 
     @property
     def roi_dir(self) -> Path:
-        return self.metadata_dir / "roi"
+        # Preserve the validated subject-01 file layout. Other subjects must
+        # never overwrite or silently reuse subject-01 anatomical ROI masks.
+        root = self.metadata_dir / "roi"
+        return root if self.subject == 1 else root / self.subject_tag
 
     @property
     def cache_dir(self) -> Path:
@@ -118,6 +131,26 @@ class Config:
     @property
     def special100_tsv(self) -> Path:
         return self.metadata_dir / "special100.tsv"
+
+    @property
+    def holdout25_tsv(self) -> Path:
+        return self.metadata_dir / "holdout25.tsv"
+
+    @property
+    def holdout25_first30_tsv(self) -> Path:
+        return self.metadata_dir / "holdout25_first30.tsv"
+
+    @property
+    def holdout25_first30_selection_json(self) -> Path:
+        return self.metadata_dir / "holdout25_first30_selection.json"
+
+    @property
+    def holdout14_first30_tsv(self) -> Path:
+        return self.metadata_dir / "holdout14_first30.tsv"
+
+    @property
+    def holdout14_first30_selection_json(self) -> Path:
+        return self.metadata_dir / "holdout14_first30_selection.json"
 
     @property
     def shared1000_tsv(self) -> Path:

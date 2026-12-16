@@ -20,6 +20,8 @@ from __future__ import annotations
 import struct
 import time
 import zlib
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Optional
@@ -28,15 +30,36 @@ import numpy as np
 import requests
 
 from .config import Config
-from .io_remote import HTTPRangeFile, _parse_content_range, new_session
+from .io_remote import (
+    HTTPRangeFile,
+    _parse_content_range,
+    head_size,
+    new_session,
+)
 
-# NSD func1pt8mm grid: 81 x 104 x 83 voxels at 1.8 mm.
-SPATIAL_SHAPE = (81, 104, 83)
+# NSD func1pt8mm grids are per-participant. Subject 01 uses
+# 81 x 104 x 83 voxels at 1.8 mm; other participants differ slightly (e.g.
+# subject 02 is 82 x 106 x 84). The header must therefore accept any positive
+# 3-D shape and let the caller compare it with that subject's atlas grid.
+SUBJECT01_SHAPE = (81, 104, 83)
 NIFTI_DTYPES = {2: "u1", 4: "<i2", 8: "<i4", 16: "<f4", 64: "<f8", 512: "<u2"}
 
 
 class BetaReadError(IOError):
     """The beta file could not be read as expected."""
+
+
+class TransientBetaError(BetaReadError):
+    """A range request failed after all connection-level retries.
+
+    The caller may retry later; the compressed prefix is resumable and no
+    unverified bytes were appended.
+    """
+
+
+# S3/CDN edges occasionally answer a valid range with 404 or a throttle status.
+# These are retried as transient before the whole-prefix retry gives up.
+RETRYABLE_HTTP_STATUS = frozenset({404, 408, 425, 429, 500, 502, 503, 504})
 
 
 class InsufficientPrefix(BetaReadError):
@@ -82,8 +105,8 @@ def parse_nifti_header(raw: bytes) -> NiftiHeader:
     if dim[0] != 4:
         raise BetaReadError(f"expected a 4-D beta file, dim[0]={dim[0]}")
     shape = tuple(int(v) for v in dim[1:4])
-    if shape != SPATIAL_SHAPE:
-        raise BetaReadError(f"unexpected spatial shape {shape}, expected {SPATIAL_SHAPE}")
+    if any(v < 1 for v in shape):
+        raise BetaReadError(f"invalid spatial shape {shape}")
     if datatype not in NIFTI_DTYPES:
         raise BetaReadError(f"unsupported NIfTI datatype {datatype}")
     srow = np.array(struct.unpack("<12f", raw[280:328]), dtype=float).reshape(3, 4)
@@ -116,8 +139,8 @@ def _fetch_prefix_chunk(
     end: int,
     *,
     total_size: Optional[int] = None,
-    attempts: int = 4,
-    timeout: int = 600,
+    attempts: int = 6,
+    timeout: tuple[int, int] | int = (30, 120),
 ) -> tuple[bytes, int, Optional[int]]:
     """Fetch ``bytes=start-end`` and prove the server honoured the request.
 
@@ -125,7 +148,9 @@ def _fetch_prefix_chunk(
     ``end`` only when the server also reports that the file ends there, which
     is a legitimate EOF and is signalled to the caller. Anything else - a
     different start, a stop before EOF, an inconsistent total, or a body that
-    does not match the interval - raises :class:`BetaReadError`.
+    does not match the interval - raises :class:`BetaReadError`. A 416 without
+    a ``Content-Range`` total is resolved with an independent size probe before
+    being treated as EOF or as an error.
     """
     last_exc: Optional[Exception] = None
     for attempt in range(attempts):
@@ -151,11 +176,31 @@ def _fetch_prefix_chunk(
                         )
                     if start >= reported_total:
                         return b"", start - 1, reported_total
+                else:
+                    # Some endpoints return a bare 416 with no Content-Range.
+                    # Probe the object size independently: a start at or past
+                    # the real end is a legitimate EOF for a prefix download.
+                    try:
+                        actual = head_size(url, session=session)
+                    except Exception:
+                        actual = None
+                    if actual is not None:
+                        if total_size is not None and actual != total_size:
+                            raise BetaReadError(
+                                f"server reports {actual} bytes, expected "
+                                f"{total_size} on HTTP 416"
+                            )
+                        if start >= actual:
+                            return b"", start - 1, actual
                 raise BetaReadError(
                     f"unexpected HTTP 416 for bytes={start}-{end} "
                     f"(known size {total_size})"
                 )
             if r.status_code != 206:
+                if r.status_code in RETRYABLE_HTTP_STATUS:
+                    raise TransientBetaError(
+                        f"range {start}-{end} returned HTTP {r.status_code}"
+                    )
                 raise BetaReadError(
                     f"range {start}-{end} returned HTTP {r.status_code}"
                 )
@@ -208,21 +253,23 @@ def _fetch_prefix_chunk(
         except Exception as exc:  # network errors are worth retrying
             last_exc = exc
             if attempt < attempts - 1:
-                time.sleep(0.5 * (2**attempt))
-    raise BetaReadError(
+                time.sleep(min(20.0, 2.0 ** (attempt + 1)))
+    raise TransientBetaError(
         f"range {start}-{end} failed after {attempts} attempts: {last_exc}"
     ) from last_exc
 
 
-def ensure_prefix(
+def _ensure_prefix_once(
     url: str,
     part_path: Path,
     target_bytes: int,
     *,
     session: Optional[requests.Session] = None,
-    chunk: int = 32 << 20,
+    chunk: int = 4 << 20,
     total_size: Optional[int] = None,
     attempts: int = 4,
+    workers: int = 6,
+    verbose: bool = False,
 ) -> int:
     """Grow ``part_path`` to ``target_bytes`` using resumable range requests.
 
@@ -230,6 +277,12 @@ def ensure_prefix(
     start/end, total size, and body length). A short body is rejected unless
     the server also reports the end of the file, in which case the prefix is
     simply complete and the loop stops.
+
+    Up to ``workers`` non-overlapping byte ranges are requested concurrently.
+    Responses are still written strictly in order, so a stalled chunk cannot
+    corrupt the prefix; every request uses its own connection because
+    ``requests.Session`` is not thread-safe. Set ``workers=1`` for strictly
+    sequential downloads in tests or constrained environments.
     """
     part_path = Path(part_path)
     part_path.parent.mkdir(parents=True, exist_ok=True)
@@ -242,19 +295,38 @@ def ensure_prefix(
     own = session is None
     session = session or new_session()
     known_total = total_size
+    workers = max(1, int(workers))
+    pool = ThreadPoolExecutor(max_workers=workers) if workers > 1 else None
+    pending: deque[tuple[int, int, object]] = deque()
+    next_start = have
+
+    def submit(start: int):
+        end = min(start + chunk, target_bytes) - 1
+        if known_total is not None:
+            end = min(end, known_total - 1)
+        future = (pool.submit(_fetch_prefix_chunk, new_session(), url, start,
+                              end, total_size=known_total, attempts=attempts)
+                  if pool is not None else None)
+        return start, end, future
+
     try:
         with part_path.open("ab") as fh:
             while have < target_bytes:
-                end = min(target_bytes, have + chunk) - 1
-                if known_total is not None:
-                    end = min(end, known_total - 1)
-                if end < have:  # already at EOF
+                while len(pending) < workers and next_start < target_bytes:
+                    if known_total is not None and next_start >= known_total:
+                        break
+                    pending.append(submit(next_start))
+                    next_start += chunk
+                if not pending:
                     break
-
-                body, got_end, total = _fetch_prefix_chunk(
-                    session, url, have, end,
-                    total_size=known_total, attempts=attempts,
-                )
+                start, end, future = pending.popleft()
+                if future is None:
+                    body, got_end, total = _fetch_prefix_chunk(
+                        session, url, start, end,
+                        total_size=known_total, attempts=attempts,
+                    )
+                else:
+                    body, got_end, total = future.result()
                 if total is not None:
                     if known_total is None:
                         known_total = total
@@ -265,14 +337,69 @@ def ensure_prefix(
                         )
                 if not body:  # 416 at EOF
                     break
+                if start != have:
+                    raise BetaReadError(
+                        f"range starts at {start}, but the prefix ends at {have}"
+                    )
                 fh.write(body)
                 have += len(body)
+                if verbose:
+                    print(
+                        f"      prefix {have / 1e6:.0f}/"
+                        f"{target_bytes / 1e6:.0f} MB",
+                        flush=True,
+                    )
                 if got_end < end:  # server reported EOF: prefix is complete
                     break
     finally:
+        if pool is not None:
+            pool.shutdown(wait=True)
         if own:
             session.close()
     return have
+
+
+def ensure_prefix(
+    url: str,
+    part_path: Path,
+    target_bytes: int,
+    *,
+    session: Optional[requests.Session] = None,
+    chunk: int = 4 << 20,
+    total_size: Optional[int] = None,
+    attempts: int = 6,
+    workers: int = 6,
+    retries: int = 3,
+    retry_delay: float = 10.0,
+    verbose: bool = False,
+) -> int:
+    """Grow the prefix, retrying transient network failures as a whole.
+
+    The download is resumable from the on-disk prefix, so a DNS outage or a
+    dropped connection costs only the chunks that had not completed. Retryable
+    HTTP statuses (404 edge misses, throttles, 5xx) are retried as a whole;
+    protocol errors (bad ranges, wrong totals) are not.
+    """
+    delay = retry_delay
+    for attempt in range(retries + 1):
+        try:
+            return _ensure_prefix_once(
+                url, part_path, target_bytes, session=session, chunk=chunk,
+                total_size=total_size, attempts=attempts, workers=workers,
+                verbose=verbose,
+            )
+        except TransientBetaError as exc:
+            if attempt >= retries:
+                raise
+            if verbose:
+                print(
+                    f"      network hiccup; retrying in {delay:.0f}s "
+                    f"({exc})",
+                    flush=True,
+                )
+            time.sleep(delay)
+            delay = min(120.0, delay * 2)
+    raise AssertionError("unreachable")
 
 
 def read_nifti_volumes(
@@ -280,7 +407,7 @@ def read_nifti_volumes(
 ) -> np.ndarray:
     """Decode selected time points from a (possibly truncated) gzipped NIfTI.
 
-    Returns ``(len(volumes), 81, 104, 83)`` in ``(x, y, z)`` order. Raises
+    Returns ``(len(volumes), *header.shape)`` in ``(x, y, z)`` order. Raises
     :class:`InsufficientPrefix` if the prefix stops before a requested volume.
     """
     requested = [int(v) for v in volumes]
