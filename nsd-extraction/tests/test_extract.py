@@ -60,6 +60,25 @@ def test_cache_is_reused_without_network(cfg, range_server, nifti_gz, monkeypatc
     np.testing.assert_array_equal(first, second)
 
 
+def test_corrupt_prefix_redownloads_before_extraction(
+    cfg, range_server, nifti_gz, monkeypatch
+):
+    vols = _volumes()
+    url, set_payload, _ = range_server
+    set_payload(nifti_gz(vols))
+    monkeypatch.setattr(Config, "betas_nifti_url", lambda self, session: url)
+
+    extract_session(cfg, 1, [2], _mask(), verbose=False)
+    _, part = cache_paths(cfg, 1)
+    corrupted = bytearray(part.read_bytes())
+    corrupted[len(corrupted) // 2:len(corrupted) // 2 + 4096] = b"\xff" * 4096
+    part.write_bytes(corrupted)
+
+    repaired = extract_session(cfg, 1, [11], _mask(), verbose=False)
+    np.testing.assert_array_equal(repaired, vols[[11]][:, _mask()])
+    assert part.read_bytes() != corrupted
+
+
 def test_changing_beta_variant_invalidates_cache(cfg, range_server, nifti_gz, monkeypatch):
     """A different beta-processing variant must never reuse another variant's cache."""
     from dataclasses import replace

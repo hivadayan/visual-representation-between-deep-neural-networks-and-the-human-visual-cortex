@@ -26,7 +26,13 @@ from .design import (
 )
 from .extract import extract_session, read_header_from_prefix, cache_paths
 from .io_remote import download, sha256_file
-from .metadata import load_all, load_id_list
+from .metadata import (
+    ensure_first30_holdout_ids,
+    ensure_first30_old_holdout_ids,
+    ensure_holdout_ids,
+    load_all,
+    load_id_list,
+)
 from .roi import (
     assert_same_grid,
     load_volume,
@@ -116,8 +122,19 @@ def fetch_inputs(cfg: Config, *, force: bool = False, verbose: bool = True) -> l
 def load_context(cfg: Config):
     """Load design, stimulus metadata, ids and the subject's trial table."""
     design, stim_info, special, shared = load_all(cfg)
+    holdout = ensure_holdout_ids(cfg, special, shared)
     table = build_trial_table(design, cfg.subject)
-    return design, stim_info, special, shared, table
+    if cfg.subset == "special100":
+        subset = special
+    elif cfg.subset == "holdout25":
+        subset = holdout
+    elif cfg.subset == "holdout25_first30":
+        subset = ensure_first30_holdout_ids(cfg, design, special, shared, holdout)
+    elif cfg.subset == "holdout14_first30":
+        subset = ensure_first30_old_holdout_ids(cfg, design, shared, holdout)
+    else:
+        raise ValueError(f"unsupported subset {cfg.subset!r}")
+    return design, stim_info, special, shared, subset, table
 
 
 def select_trials(table, special_ids: np.ndarray, only_session: int | None = None):
@@ -187,7 +204,7 @@ def run(
     run_check(report, "inputs: metadata and ROI files present", _inputs)
 
     # ---------------------------------------------------------------- design
-    design, stim_info, special, shared, table = load_context(cfg)
+    design, stim_info, special, shared, subset, table = load_context(cfg)
     run_check(
         report,
         "design: 30,000 trials x 10,000 images for subject",
@@ -198,19 +215,31 @@ def run(
         "design: every image seen exactly 3 times",
         lambda: check_rep_counts(table.frame, n_images=10_000, n_reps=3) or "ok",
     )
+    expected_size = {
+        "special100": 100,
+        "holdout25": cfg.holdout_size,
+        "holdout25_first30": cfg.holdout_size,
+        "holdout14_first30": 14,
+    }[cfg.subset]
     run_check(
         report,
-        "ids: special100 (100) is a subset of shared1000",
-        lambda: _check_subset(special, shared),
+        f"ids: {cfg.subset} is a subset of shared1000",
+        lambda: _check_subset(subset, shared, expected=expected_size),
     )
 
-    all_trials = select_trials(table, special)
+    all_trials = select_trials(table, subset)
+    if cfg.subset in ("holdout25_first30", "holdout14_first30"):
+        run_check(
+            report,
+            "design: holdout images fully presented within sessions 1-30",
+            lambda: _check_first30_trials(all_trials, len(subset)),
+        )
     run_check(
         report,
         "mapping: trial indices agree with nsd_stim_info_merged.csv",
-        lambda: crosscheck_against_stim_info(all_trials, stim_info, cfg.subject, special),
+        lambda: crosscheck_against_stim_info(all_trials, stim_info, cfg.subject, subset),
     )
-    trials = select_trials(table, special, only_session)
+    trials = select_trials(table, subset, only_session)
 
     # -------------------------------------------------------------------- ROI
     atlas, atlas_affine, atlas_shape = load_volume(cfg.atlas_path)
@@ -219,8 +248,8 @@ def run(
     run_check(
         report,
         f"roi: {cfg.roi_name} voxel count",
-        lambda: _expect(int(mask.sum()), expected=1350,
-                        what=f"{cfg.roi_name} ({cfg.atlas} labels {cfg.roi_labels})"),
+        lambda: f"{cfg.roi_name} has {int(mask.sum())} voxels "
+                f"({cfg.atlas} labels {cfg.roi_labels})",
     )
     run_check(
         report,
@@ -270,7 +299,7 @@ def run(
     image_level = only_session is None and method != "none"
     if image_level:
         matrix, rep_sd, counts = aggregate_repetitions(
-            trial_data, trials.reset_index(drop=True), n_images=len(special),
+            trial_data, trials.reset_index(drop=True), n_images=len(subset),
             method=method,
         )
         run_check(
@@ -296,13 +325,34 @@ def run(
 # --------------------------------------------------------------------------- #
 # Small helpers used by the checks
 # --------------------------------------------------------------------------- #
-def _check_subset(special: np.ndarray, shared: np.ndarray) -> str:
-    if len(special) != 100:
-        raise AssertionError(f"expected 100 special100 ids, got {len(special)}")
-    missing = sorted(set(special.tolist()) - set(shared.tolist()))
+def _check_subset(subset: np.ndarray, shared: np.ndarray, *,
+                  expected: int | None = None) -> str:
+    if expected is not None and len(subset) != expected:
+        raise AssertionError(f"expected {expected} subset ids, got {len(subset)}")
+    if len(np.unique(subset)) != len(subset):
+        raise AssertionError("subset contains duplicate ids")
+    missing = sorted(set(subset.tolist()) - set(shared.tolist()))
     if missing:
-        raise AssertionError(f"{len(missing)} special100 ids absent from shared1000")
-    return "100 ids, all present in shared1000"
+        raise AssertionError(f"{len(missing)} subset ids absent from shared1000")
+    return f"{len(subset)} ids, all present in shared1000"
+
+
+def _check_first30_trials(trials: pd.DataFrame, n_images: int) -> str:
+    counts = trials.groupby("nsd_id").size()
+    if len(counts) != n_images or not (counts == 3).all():
+        raise AssertionError(
+            f"expected 3 repetitions for each of {n_images} images, "
+            f"got counts {counts.to_dict()}"
+        )
+    max_session = int(trials["session"].max())
+    if max_session > 30:
+        raise AssertionError(
+            f"first-30-session holdout uses session {max_session} (> 30)"
+        )
+    return (
+        f"{n_images} images × 3 repetitions within sessions "
+        f"1-{max_session} ({len(trials)} trials)"
+    )
 
 
 def _expect(value, *, expected, what: str) -> str:

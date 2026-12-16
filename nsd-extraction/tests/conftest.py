@@ -50,12 +50,19 @@ def stim_info(design: ExpDesign) -> pd.DataFrame:
     return pd.DataFrame(rows).set_index("nsdId", drop=False)
 
 
-def make_nifti_gz(volumes: np.ndarray) -> bytes:
-    """Build a minimal gzipped int16 NIfTI-1 4-D file from ``(T, 81, 104, 83)``."""
+def make_nifti_gz(volumes: np.ndarray, shape: tuple[int, int, int] | None = None) -> bytes:
+    """Build a minimal gzipped int16 NIfTI-1 4-D file from ``(T, *shape)``.
+
+    ``shape`` defaults to the subject-01 grid; pass a different per-subject
+    grid to exercise participants whose func1pt8mm volume differs.
+    """
     t = volumes.shape[0]
+    spatial = tuple(int(v) for v in (shape or SPATIAL))
+    if tuple(volumes.shape[1:]) != spatial:
+        raise ValueError("volumes must match the requested spatial shape")
     header = bytearray(352)
     struct.pack_into("<i", header, 0, 348)
-    struct.pack_into("<8h", header, 40, 4, *SPATIAL, t, 1, 1, 1)
+    struct.pack_into("<8h", header, 40, 4, *spatial, t, 1, 1, 1)
     struct.pack_into("<2h", header, 70, 4, 16)          # int16
     struct.pack_into("<8f", header, 76, 1.0, 1.8, 1.8, 1.8, 1, 1, 1, 1)
     struct.pack_into("<f", header, 108, 352.0)
@@ -97,6 +104,10 @@ class RangeHandler(BaseHTTPRequestHandler):
         if self.mode == "forbidden_416":
             self.send_response(416)
             self.send_header("Content-Range", f"bytes */{len(self.payload)}")
+            self.end_headers()
+            return
+        if self.mode == "bare_416":
+            self.send_response(416)
             self.end_headers()
             return
         if self.mode == "eof_416":

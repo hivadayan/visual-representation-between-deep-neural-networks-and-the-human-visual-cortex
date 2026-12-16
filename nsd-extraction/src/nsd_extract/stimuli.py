@@ -31,9 +31,10 @@ def aligned_ids(processed_dir: Path) -> np.ndarray:
     ids = np.load(processed_dir / "image_ids.npy", allow_pickle=False)
     brain = np.load(processed_dir / "fmri_v1.npy", mmap_mode="r", allow_pickle=False)
     meta = pd.read_csv(processed_dir / "image_metadata.csv")
-    if (ids.ndim != 1 or ids.dtype.kind not in "iu" or len(ids) != 100
+    if (ids.ndim != 1 or ids.dtype.kind not in "iu" or len(ids) < 3
             or len(np.unique(ids)) != len(ids) or np.any(ids < 1)
-            or brain.shape != (len(ids), 1350) or not np.isfinite(brain).all()
+            or brain.ndim != 2 or brain.shape[0] != len(ids)
+            or not np.isfinite(brain).all()
             or len(meta) != len(ids)
             or not np.array_equal(meta["nsd_id"].to_numpy(), ids)
             or not np.array_equal(meta["nsd_index0"].to_numpy(), ids - 1)):
