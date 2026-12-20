@@ -1,52 +1,44 @@
 # NSD Extraction
 
-**description:** Build, validate, and maintain a reproducible Python data-extraction pipeline for the Natural Scenes Dataset.
+This project builds a reproducible Python pipeline that matches visual
+stimuli from the Natural Scenes Dataset (NSD) with processed human fMRI
+responses for representational analysis.
 
-## Research objective
-
-Extract matching visual stimuli and processed human fMRI responses from NSD for subsequent representational analysis.
-
-## Research scope
+## Starting point
 
 - Use the Natural Scenes Dataset.
-- Start with subject 01 and the `special100` image subset.
-- Focus initially on the V1 visual cortex.
-- Use existing processed fMRI beta estimates.
-- Do not train any neural networks at this stage.
+- The initial extraction uses subject 01, the `special100` image subset, V1,
+  and existing processed beta estimates.
+- Neural-network training is outside the scope of the extraction stage.
 
-## Required workflow
+## Data handling
 
-1. Read the official NSD Data Manual before implementing loaders.
-2. Inspect the available dataset files and metadata.
-3. Identify stimulus IDs and corresponding presentation trials.
-4. Load processed fMRI beta estimates.
-5. Load the brain region-of-interest mask.
-6. Extract the selected voxel responses.
-7. Match responses to the correct image IDs.
-8. Combine repeated image presentations using a documented method.
-9. Save numerical arrays and their associated metadata.
-10. Validate all extracted data.
+The pipeline uses dataset metadata to link stimulus IDs to presentation trials,
+extracts the matching processed betas within the V1 region of interest, and
+combines repeated presentations using a documented method. It saves both the
+response arrays and the metadata needed to check their alignment. The official
+NSD documentation should be consulted where available; file layouts and
+indexing are checked against the data itself.
 
-## Important NSD rules
+## NSD conventions to check
 
-- Distinguish between 0-based and 1-based image IDs.
-- Account for 750 stimulus trials per scanning session.
-- Use matching coordinate spaces for beta files and ROI masks.
-- Check the documented scaling of beta estimates.
-- Never assume that image rows and fMRI trials are already aligned.
-- Never silently discard missing or invalid measurements.
+- Image IDs use different 0-based and 1-based conventions across source files.
+- Each scanning session contains 750 stimulus trials.
+- Beta files and ROI masks must occupy matching coordinate spaces.
+- Beta scaling and the alignment of image rows with fMRI trials require
+  explicit checks.
+- Missing or invalid measurements must be reported rather than silently
+  discarded.
 
-## Implementation guidelines
+## Implementation
 
-- Use Python, NumPy, Pandas, h5py, and NiBabel.
-- Reuse established NSD packages where appropriate.
-- Write modular functions instead of one large script.
-- Keep raw data separate from processed data.
-- Provide validation tests for dimensions and image alignment.
-- Use small subsets before large-scale extraction.
-- Document all preprocessing decisions.
+The implementation uses Python, NumPy, Pandas, h5py, and NiBabel, with separate
+modules for data access, extraction, and validation. Raw inputs stay separate
+from processed results. Small-subset checks and tests for dimensions and image
+alignment precede full extraction; preprocessing choices are recorded in
+`nsd-extraction/docs/DECISIONS.md`.
 
-## Expected outputs
+## Core outputs
 
 - `image_metadata.csv`
 - `trial_manifest.csv`
@@ -54,9 +46,6 @@ Extract matching visual stimuli and processed human fMRI responses from NSD for 
 - `fmri_v1.npy`
 - `validation_report.json`
 
-## Development approach
-
-- Implement one pipeline stage at a time.
-- Explain the purpose and input/output of each function.
-- Test the current stage before implementing the next one.
-- Do not download the entire NSD dataset.
+The pipeline reads only the needed parts of the NSD dataset rather than
+downloading the full archive. Usage, validation, and later RSA analyses are
+documented in `nsd-extraction/README.md`.

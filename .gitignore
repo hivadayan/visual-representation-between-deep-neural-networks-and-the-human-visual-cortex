@@ -18,4 +18,5 @@ venv/
 build/
 dist/
 
+# Test coverage
 .coverage
