@@ -18,6 +18,5 @@ venv/
 build/
 dist/
 
-# OpenCode Review loop generated reports
-.review-loop/
+# Test coverage
 .coverage

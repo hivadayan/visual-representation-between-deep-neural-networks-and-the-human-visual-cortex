@@ -7,7 +7,7 @@ Bottom line:
 
 | Claim | Status |
 |---|---|
-| Unit tests (synthetic, offline) | **66 / 66 pass** |
+| Unit tests (synthetic, offline) | **143 / 143 pass** |
 | Session 09 reproduction: 13 trials × 1350 voxels, from committed source | **pass — 21 checks pass, 0 fail, 2 skip** (offline pilot; HDF5 cross-check skipped, session-restricted aggregation not applicable) |
 | Full 100-image special100 matrix, `(100, 1350)` | **RUN AND PUBLISHED** (300 trials × 1350 voxels unaggregated, 100 images × 1350 voxels averaged) |
 | Full-run validation report | **22 pass, 0 fail, 0 skip**; `dataset published: True`; `scientifically_validated: True` |
@@ -91,7 +91,7 @@ python -m nsd_extract.cli extract          # network HDF5 cross-check enabled
 Actual result: **22 pass, 0 fail, 0 skip**; `dataset published: True`;
 `scientifically_validated: True`. Output directory:
 `C:\Users\Acer\nsd-extract-data\processed\subj01_special100_v1\`.
-Full log: `C:\Users\Acer\AppData\Local\Temp\opencode\special100_full.log`.
+The validation report is saved alongside the processed outputs.
 
 Outputs verified from disk (independent of the JSON report):
 
@@ -124,7 +124,8 @@ identity remains correct on real data.
 |---|---|---|
 | HDF5 cross-check at more than 3 trials × 6 voxels | each HDF5 chunk read costs ~2–3 s | the two access paths are proven consistent at a live 3×6 sample, not exhaustively across all 300×1350 values |
 | Numerical comparison against `cvnlab/nsdcode` output | MATLAB/`nsdcode` not installed; official manual is behind the data-access agreement | scaling (`/300`) is taken from `nsdcode` convention and checked for int16 round-trip, not re-derived from MATLAB |
-| DNN features / RSA | explicitly out of scope for this task | no representational-similarity analysis was started |
+
+The subsequent RSA analyses are reported in sections F–I and in the README.
 
 ## D. Known limitations
 

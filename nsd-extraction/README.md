@@ -4,12 +4,12 @@ Builds a **stimulus × voxel** matrix of human fMRI responses from the
 [Natural Scenes Dataset](https://naturalscenesdataset.org) so it can be
 compared with any other visual representation matrix (e.g. DNN features, RSA).
 
-The original pilot target is **subject 01**, **special100** images, **V1**,
+The initial extraction target is **subject 01**, **special100** images, **V1**,
 processed `betas_fithrf_GLMdenoise_RR`, final shape **`(100, 1350)`**
 (images × voxels, percent signal change).
 
-The original pipeline produces the validated response matrix. An optional
-second-stage command now fetches **only its 100 matching NSD stimulus images**
+The extraction pipeline produces the validated response matrix. A separate
+analysis command fetches **only its 100 matching NSD stimulus images**
 and compares VGG16 convolutional-layer RDMs against a V1 RDM.
 
 ## Status
@@ -248,7 +248,7 @@ Outputs: `data/processed/cross_subject_holdout25_v1/cross_subject_holdout_rsa.js
 and `cross_subject_holdout_folds.json`. `holdout25` was frozen for subject 01,
 so it is stimulus-unseen for the other subjects but not a fresh random sample.
 
-### First-30-session holdout sets (new)
+### First-30-session holdout sets
 
 All eight subjects have three repetitions inside sessions 1–30 for **515**
 shared images. All 100 `special100` images are among them, leaving 415 eligible
@@ -288,10 +288,10 @@ Both first-30 analyses completed with all eight subjects extracted at 23 pass,
 0 fail, 0 skip (`published: true`, `scientifically_validated: true`) and the
 official VGG16 checkpoint hash matching the frozen development baseline.
 
-**Subject 01 across stimuli (new frozen random 25).** The fixed development
-winner `conv2_1` (ρ = 0.3535 on `special100`) scored **ρ = 0.4365** on the new
+**Subject 01 across stimuli (frozen random 25).** The fixed development
+winner `conv2_1` (ρ = 0.3535 on `special100`) scored **ρ = 0.4365** on this
 holdout (95% image bootstrap 0.1690–0.6458; 2000 replicates). This was also the
-new holdout's diagnostic best layer, but holdout scores did not select it.
+holdout's diagnostic best layer, but holdout scores did not select it.
 This single-subject result is consistent with the earlier `holdout25` result
 (ρ = 0.4350).
 
@@ -391,9 +391,8 @@ Pooling sensitivity (same images, checkpoint, metric, and V1 matrix):
 | 14×14 (finer grid) | `conv2_1` (0.345) | `conv3_1` (0.301) | `rsa_vgg16_pool14/` |
 
 The ordering of the top two survives these pooling choices, but their score
-magnitudes vary. This does not substitute for validation across subjects:
-only subject 01 has a full V1 response matrix in the local data root, and
-other subjects require separate validated fMRI extraction.
+magnitudes vary. This pooling comparison uses subject 01; the separately
+validated cross-subject results are reported above.
 
 **V1 reliability (exploratory):** each of the three single-presentation RDMs
 is compared with the other two, so each comparison uses equal-length halves.
@@ -464,7 +463,7 @@ file that looks like a valid matrix.
 ## Validation
 
 ```bash
-python -m pytest            # 113 synthetic/offline tests with torch, no network
+python -m pytest            # 143 synthetic/offline tests with torch, no network
 ```
 
 `validation_report.json` records three states. A check that was not executed
