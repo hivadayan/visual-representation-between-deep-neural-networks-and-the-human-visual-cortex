@@ -1,0 +1,483 @@
+{
+  "n_subjects": 8,
+  "subjects": [
+    "subj01_special100_v1",
+    "subj02_special100_v1",
+    "subj03_special100_v1",
+    "subj04_special100_v1",
+    "subj05_special100_v1",
+    "subj06_special100_v1",
+    "subj07_special100_v1",
+    "subj08_special100_v1"
+  ],
+  "holdout_subset": "holdout14_first30",
+  "selection_rule": "best mean development-set Spearman rho on training subjects; layer fixed before holdout scoring",
+  "n_bootstrap": 2000,
+  "development_images": 100,
+  "holdout_images": 14,
+  "development_image_ids": [
+    3078,
+    3172,
+    3914,
+    4424,
+    4668,
+    5584,
+    6522,
+    6802,
+    7208,
+    11636,
+    11726,
+    11797,
+    11943,
+    12923,
+    13139,
+    13614,
+    15365,
+    16345,
+    16617,
+    17375,
+    19437,
+    21951,
+    22880,
+    23994,
+    24531,
+    24641,
+    25112,
+    25372,
+    25703,
+    26459,
+    27243,
+    27436,
+    28069,
+    28350,
+    28596,
+    30396,
+    30408,
+    31660,
+    34830,
+    35987,
+    36975,
+    36979,
+    37225,
+    38023,
+    38487,
+    39370,
+    40549,
+    40847,
+    42698,
+    42852,
+    43225,
+    43676,
+    43690,
+    43819,
+    44845,
+    45214,
+    45596,
+    45982,
+    46373,
+    47071,
+    47294,
+    50115,
+    50756,
+    50812,
+    51078,
+    53053,
+    53156,
+    53371,
+    54258,
+    54362,
+    54914,
+    55679,
+    55969,
+    56785,
+    56912,
+    56949,
+    57554,
+    59024,
+    59995,
+    61874,
+    62210,
+    63183,
+    63932,
+    64499,
+    65254,
+    65800,
+    66005,
+    66977,
+    67830,
+    68340,
+    68742,
+    68898,
+    69814,
+    69840,
+    70194,
+    70233,
+    70506,
+    71411,
+    72016,
+    72720
+  ],
+  "holdout_image_ids": [
+    4787,
+    11618,
+    20651,
+    23037,
+    29887,
+    31748,
+    32626,
+    36577,
+    45633,
+    54079,
+    55108,
+    56270,
+    63826,
+    68815
+  ],
+  "folds": [
+    {
+      "subject": "subj01_special100_v1",
+      "selected_layer": "conv2_1",
+      "development_training_mean_scores": {
+        "conv1_1": 0.16069364493717816,
+        "conv1_2": 0.07501000991063099,
+        "conv2_1": 0.2719517119073878,
+        "conv2_2": 0.14728848189916985,
+        "conv3_1": 0.2517281191047819,
+        "conv3_2": 0.16936048824411903,
+        "conv3_3": 0.0633402587033277,
+        "conv4_1": 0.1181912687573402,
+        "conv4_2": 0.05976212852514142,
+        "conv4_3": 0.028752459153499253,
+        "conv5_1": 0.053879129787161535,
+        "conv5_2": 0.02848994853480419,
+        "conv5_3": 0.03504830566222228
+      },
+      "holdout_score": 0.48345277910495305,
+      "holdout_mean_rho_across_layers": 0.31505506756342877,
+      "holdout_best_layer_diagnostic": "conv1_1",
+      "holdout_image_bootstrap_interval": {
+        "lower": 0.02820863882156855,
+        "upper": 0.7316585076361743,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      }
+    },
+    {
+      "subject": "subj02_special100_v1",
+      "selected_layer": "conv2_1",
+      "development_training_mean_scores": {
+        "conv1_1": 0.16449759111213083,
+        "conv1_2": 0.076746411576565,
+        "conv2_1": 0.2739951257346145,
+        "conv2_2": 0.15295404967056125,
+        "conv3_1": 0.25201207642861356,
+        "conv3_2": 0.16739815766137087,
+        "conv3_3": 0.06484047995383704,
+        "conv4_1": 0.11536073833771232,
+        "conv4_2": 0.057103248893453716,
+        "conv4_3": 0.02743452106034102,
+        "conv5_1": 0.05165965783178435,
+        "conv5_2": 0.02638288207706694,
+        "conv5_3": 0.03299212826928142
+      },
+      "holdout_score": 0.5004459308807135,
+      "holdout_mean_rho_across_layers": 0.33705881632303036,
+      "holdout_best_layer_diagnostic": "conv1_1",
+      "holdout_image_bootstrap_interval": {
+        "lower": 0.0712909374295777,
+        "upper": 0.7611221229844195,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      }
+    },
+    {
+      "subject": "subj03_special100_v1",
+      "selected_layer": "conv2_1",
+      "development_training_mean_scores": {
+        "conv1_1": 0.16388205037808742,
+        "conv1_2": 0.07912127313485436,
+        "conv2_1": 0.2802025117651124,
+        "conv2_2": 0.1535983328120285,
+        "conv3_1": 0.2590858425602812,
+        "conv3_2": 0.17694915093596925,
+        "conv3_3": 0.07018383587038636,
+        "conv4_1": 0.12457526896999481,
+        "conv4_2": 0.06690818464482205,
+        "conv4_3": 0.033177317885263465,
+        "conv5_1": 0.053558521386584054,
+        "conv5_2": 0.02486667295262256,
+        "conv5_3": 0.0316173508182448
+      },
+      "holdout_score": 0.4765886287625418,
+      "holdout_mean_rho_across_layers": 0.3271478799906894,
+      "holdout_best_layer_diagnostic": "conv1_1",
+      "holdout_image_bootstrap_interval": {
+        "lower": -0.00227177469687012,
+        "upper": 0.7796238038020001,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      }
+    },
+    {
+      "subject": "subj04_special100_v1",
+      "selected_layer": "conv2_1",
+      "development_training_mean_scores": {
+        "conv1_1": 0.15633125015300836,
+        "conv1_2": 0.07076063293277472,
+        "conv2_1": 0.2786098534025934,
+        "conv2_2": 0.15160864195413515,
+        "conv3_1": 0.2528863545518845,
+        "conv3_2": 0.1706037679645862,
+        "conv3_3": 0.06439959354936221,
+        "conv4_1": 0.1192974311199416,
+        "conv4_2": 0.06017104707731024,
+        "conv4_3": 0.029425584353170907,
+        "conv5_1": 0.05208464356408985,
+        "conv5_2": 0.02527415638638174,
+        "conv5_3": 0.03324222242427915
+      },
+      "holdout_score": 0.705048574613792,
+      "holdout_mean_rho_across_layers": 0.438731057125706,
+      "holdout_best_layer_diagnostic": "conv2_1",
+      "holdout_image_bootstrap_interval": {
+        "lower": 0.32966816853288167,
+        "upper": 0.830074143255114,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      }
+    },
+    {
+      "subject": "subj05_special100_v1",
+      "selected_layer": "conv2_1",
+      "development_training_mean_scores": {
+        "conv1_1": 0.1621510714230137,
+        "conv1_2": 0.08318160121712427,
+        "conv2_1": 0.2900634789072268,
+        "conv2_2": 0.16155135294697054,
+        "conv3_1": 0.2657652438633518,
+        "conv3_2": 0.18184363047903568,
+        "conv3_3": 0.0741521260922824,
+        "conv4_1": 0.12555293710071724,
+        "conv4_2": 0.06615019126135502,
+        "conv4_3": 0.036757616902714244,
+        "conv5_1": 0.05482740347086947,
+        "conv5_2": 0.02495839486667224,
+        "conv5_3": 0.03407842895216965
+      },
+      "holdout_score": 0.2366618888358019,
+      "holdout_mean_rho_across_layers": 0.3948656694476093,
+      "holdout_best_layer_diagnostic": "conv3_3",
+      "holdout_image_bootstrap_interval": {
+        "lower": -0.15416482405711038,
+        "upper": 0.5510684260280403,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      }
+    },
+    {
+      "subject": "subj06_special100_v1",
+      "selected_layer": "conv2_1",
+      "development_training_mean_scores": {
+        "conv1_1": 0.17040990885862045,
+        "conv1_2": 0.08214480951931728,
+        "conv2_1": 0.2925417937730022,
+        "conv2_2": 0.16590085432468435,
+        "conv3_1": 0.2710816374331231,
+        "conv3_2": 0.18430324875228266,
+        "conv3_3": 0.07700316017419195,
+        "conv4_1": 0.13077776477706812,
+        "conv4_2": 0.07070159539572861,
+        "conv4_3": 0.03714616701186297,
+        "conv5_1": 0.06010367209861235,
+        "conv5_2": 0.0326856175113419,
+        "conv5_3": 0.040097954514453985
+      },
+      "holdout_score": 0.42954292084726875,
+      "holdout_mean_rho_across_layers": 0.2650275031545935,
+      "holdout_best_layer_diagnostic": "conv2_1",
+      "holdout_image_bootstrap_interval": {
+        "lower": -0.041890708787801406,
+        "upper": 0.7345881276881979,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      }
+    },
+    {
+      "subject": "subj07_special100_v1",
+      "selected_layer": "conv2_1",
+      "development_training_mean_scores": {
+        "conv1_1": 0.15982546956599153,
+        "conv1_2": 0.0727557694546803,
+        "conv2_1": 0.2784193325596461,
+        "conv2_2": 0.15200438303792155,
+        "conv3_1": 0.2479478729366052,
+        "conv3_2": 0.16763498590530798,
+        "conv3_3": 0.06264529378050109,
+        "conv4_1": 0.11360927727250876,
+        "conv4_2": 0.05486595245378341,
+        "conv4_3": 0.022186777413666516,
+        "conv5_1": 0.04475796503994763,
+        "conv5_2": 0.017630315281299613,
+        "conv5_3": 0.024607200644825855
+      },
+      "holdout_score": 0.6163401815575729,
+      "holdout_mean_rho_across_layers": 0.3336800323422397,
+      "holdout_best_layer_diagnostic": "conv2_1",
+      "holdout_image_bootstrap_interval": {
+        "lower": 0.21522750322980788,
+        "upper": 0.8124543729454661,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      }
+    },
+    {
+      "subject": "subj08_special100_v1",
+      "selected_layer": "conv2_1",
+      "development_training_mean_scores": {
+        "conv1_1": 0.17287163523056565,
+        "conv1_2": 0.08578115939651122,
+        "conv2_1": 0.29139590711235097,
+        "conv2_2": 0.1631765211984215,
+        "conv3_1": 0.26826296248531484,
+        "conv3_2": 0.1825694398774959,
+        "conv3_3": 0.07438299314538499,
+        "conv4_1": 0.1294592753912926,
+        "conv4_2": 0.06851865509745657,
+        "conv4_3": 0.03661110246471693,
+        "conv5_1": 0.05712677767782099,
+        "conv5_2": 0.030942729241069413,
+        "conv5_3": 0.03931964321738206
+      },
+      "holdout_score": -0.034161490683229816,
+      "holdout_mean_rho_across_layers": -0.022604040329792845,
+      "holdout_best_layer_diagnostic": "conv2_2",
+      "holdout_image_bootstrap_interval": {
+        "lower": -0.29197278400504845,
+        "upper": 0.33700434110242866,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      }
+    }
+  ],
+  "holdout_mean_rho": 0.4267399267399268,
+  "holdout_min_rho": -0.034161490683229816,
+  "holdout_max_rho": 0.705048574613792,
+  "layer_selection_counts": {
+    "conv1_1": 0,
+    "conv1_2": 0,
+    "conv2_1": 8,
+    "conv2_2": 0,
+    "conv3_1": 0,
+    "conv3_2": 0,
+    "conv3_3": 0,
+    "conv4_1": 0,
+    "conv4_2": 0,
+    "conv4_3": 0,
+    "conv5_1": 0,
+    "conv5_2": 0,
+    "conv5_3": 0
+  },
+  "across_subject_noise_ceiling": {
+    "lower_bound": 0.5990235336818264,
+    "upper_bound": 0.6933227160582505,
+    "lower_per_subject": [
+      0.8386457137269646,
+      0.8298301847118342,
+      0.8560757788420217,
+      0.6826782191142495,
+      0.4478341717620741,
+      0.6262920675440283,
+      0.3923681203670616,
+      0.1184640133863765
+    ],
+    "upper_per_subject": [
+      0.883328688735245,
+      0.8841329889548752,
+      0.8997252644997854,
+      0.76926936154947,
+      0.5884292260288552,
+      0.730264782581661,
+      0.5110173207315767,
+      0.2804140953845352
+    ],
+    "n_subjects": 8,
+    "n_images": 14,
+    "method": "Rank each V1 RDM upper triangle; mean over subjects of Spearman rho with the mean ranked RDM of the other subjects (lower) or all subjects including self (upper); Nili et al. (2014).",
+    "caveat": "Descriptive group ceiling on one shared image set; the upper bound is self-including and positive even for independent RDMs. A nonpositive lower bound cannot normalize model scores.",
+    "layers": {
+      "conv1_1": {
+        "mean_rho": 0.35458472686733555,
+        "fraction_of_lower_bound": 0.5919378904663779
+      },
+      "conv1_2": {
+        "mean_rho": 0.3803312629399586,
+        "fraction_of_lower_bound": 0.6349187328289059
+      },
+      "conv2_1": {
+        "mean_rho": 0.4267399267399268,
+        "fraction_of_lower_bound": 0.7123925901825943
+      },
+      "conv2_2": {
+        "mean_rho": 0.36053511705685626,
+        "fraction_of_lower_bound": 0.6018713736351398
+      },
+      "conv3_1": {
+        "mean_rho": 0.4233994266602963,
+        "fraction_of_lower_bound": 0.7068160144859793
+      },
+      "conv3_2": {
+        "mean_rho": 0.273592530657748,
+        "fraction_of_lower_bound": 0.45673085492341897
+      },
+      "conv3_3": {
+        "mean_rho": 0.2586319477623825,
+        "fraction_of_lower_bound": 0.4317559047684358
+      },
+      "conv4_1": {
+        "mean_rho": 0.2634197324414716,
+        "fraction_of_lower_bound": 0.43974855348736264
+      },
+      "conv4_2": {
+        "mean_rho": 0.26733556298773686,
+        "fraction_of_lower_bound": 0.44628557636891303
+      },
+      "conv4_3": {
+        "mean_rho": 0.27900342411211976,
+        "fraction_of_lower_bound": 0.4657637111471375
+      },
+      "conv5_1": {
+        "mean_rho": 0.2289835164835165,
+        "fraction_of_lower_bound": 0.38226130295098215
+      },
+      "conv5_2": {
+        "mean_rho": 0.20949394808090463,
+        "fraction_of_lower_bound": 0.3497257391429602
+      },
+      "conv5_3": {
+        "mean_rho": 0.1560121038381908,
+        "fraction_of_lower_bound": 0.26044403110388853
+      }
+    }
+  },
+  "selected_layer_was_holdout_best_count": 3,
+  "settings_consistent_across_subjects": true,
+  "model_rdms_consistent_across_subjects": true,
+  "leakage_guard": "held-out subject's holdout scores and RDMs never influence its selected layer; development scores alone select",
+  "caveat": "Cross-subject and cross-stimulus evaluation on one shared frozen holdout set. Availability-matched 14-image subset of the original holdout25: only images with all three repetitions inside sessions 1-30 for all eight subjects. Exploratory, not a population estimate."
+}

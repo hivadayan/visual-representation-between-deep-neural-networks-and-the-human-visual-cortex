@@ -1,22 +1,40 @@
 # Preprocessing decisions
 
-Every choice below was verified against the actual files in
-`s3://natural-scenes-dataset`, not assumed from documentation (the official
-NSD Data Manual is behind the data-access agreement and was not available when
-this pipeline was written).
+Every NSD convention below was also verified against the actual files in
+`s3://natural-scenes-dataset`, not assumed solely from the publicly readable
+[official NSD Data Manual](https://cvnlab.slite.page/p/CT9Fwl4_hc/NSD-Data-Manual).
+Relevant manual sections are cited where they document a convention used here.
+
+## NSD conventions checklist
+
+- Image IDs use different 0-based and 1-based conventions across source files;
+  the mapping is handled explicitly under [Identifiers](#identifiers).
+- Each scanning session contains 750 stimulus trials
+  ([manual: Results of single-trial GLM](https://cvnlab.slite.page/p/6CusMRYfk0/Functional-data-NSD#bd0cbb9f)),
+  used to derive session and trial-in-session indices from the flat trial number.
+- Beta files and ROI masks must occupy matching coordinate spaces; mismatched
+  grids are rejected rather than resampled (see [Spatial grid](#spatial-grid)).
+- Beta scaling and the alignment of image rows with fMRI trials require
+  explicit checks; both are validated before publication (see
+  [Beta values](#beta-values) and [Output semantics](#output-semantics)).
+- Missing or invalid measurements are recorded as failures
+  (see [Validation philosophy](#validation-philosophy)).
 
 ## Identifiers
 
-- `subjectim` is **(8, 10000)** and stores **1-based** nsdIds.
-- `masterordering` is **(30000,)** and stores **1-based** slot indices.
-- `sharedix` and `special100.tsv` / `shared1000.tsv` contain **1-based** nsdIds.
-- `nsd_stim_info_merged.csv` has 73,000 rows indexed by **0-based** nsdId, and
-  its `subjectN_rep*` columns are **1-based** flat trial indices with `0`
+- `subjectim` is (8, 10000) and stores 1-based nsdIds.
+- `masterordering` is (30000,) and stores 1-based slot indices.
+- `sharedix` and `special100.tsv` / `shared1000.tsv` contain 1-based nsdIds.
+- `nsd_stim_info_merged.csv` has 73,000 rows indexed by 0-based nsdId, and
+  its `subjectN_rep*` columns are 1-based flat trial indices with `0`
   meaning "not shown to this subject".
 
-Consequence: a CSV lookup must use `nsd_id - 1`, while all IDs written to
-outputs are 1-based. This was the single most dangerous off-by-one in the
-project; `crosscheck_against_stim_info()` now fails loudly if it regresses.
+The manual's [Information regarding the NSD experiment](https://cvnlab.slite.page/p/NKalgWd__F/Experiments#bfb23b56)
+documents the 1-based `nsd_expdesign.mat` indices and image-list IDs, the
+0-based CSV `nsdId`, and the 1-based CSV trial IDs (with `0` for absent images).
+
+Consequence: a CSV lookup uses `nsd_id - 1`, while all IDs written to
+outputs are 1-based. `crosscheck_against_stim_info()` rejects mismatches.
 
     flat_trial       = 0 .. 29999
     session          = flat_trial // 750 + 1
@@ -26,9 +44,14 @@ project; `crosscheck_against_stim_info()` now fails loudly if it regresses.
 
 ## ROI
 
-`prf-visualrois.nii.gz`, labels 1 (V1v) + 2 (V1d) = **1,350 voxels**.
+`prf-visualrois.nii.gz`, labels 1 (V1v) + 2 (V1d) = 1,350 voxels.
+The manual's [ROIs: ROI files](https://cvnlab.slite.page/p/X_7BBMgghj/ROIs#c5518e3e)
+identifies the label key shared by surface and volume ROIs; the published
+[prf-visualrois label key](https://natural-scenes-dataset.s3.amazonaws.com/nsddata/freesurfer/subj01/label/prf-visualrois.mgz.ctab)
+gives the integer-to-name mapping.
 `Kastner2015` V1 (1,229 voxels) was considered and rejected in favour of the
-larger, pRF-defined region. Values ≤ 0 are background and excluded.
+larger, pRF-defined region. Values ≤ 0 are excluded: the manual distinguishes
+non-cortical voxels (`-1`) from unlabeled voxels (`0`).
 
 Masks are never intersected silently with `nsdgeneral` or `brainmask`; if a
 future step needs that, it must be an explicit, recorded choice.
@@ -37,16 +60,18 @@ future step needs that, it must be an explicit, recorded choice.
 
 Betas and ROIs are both `func1pt8mm`, 1.8 mm, sform
 `[[1.8,0,0,-72],[0,1.8,0,-92.7],[0,0,1.8,-73.8]]` for subject 01. The
-`func1pt8mm` grid is **per participant**: subject 01 is 81×104×83, subject 02
+`func1pt8mm` grid is per participant: subject 01 is 81×104×83, subject 02
 is 82×106×84, and the affine translation differs. The NIfTI parser therefore
 accepts any positive 3-D shape; `assert_same_grid()` refuses to combine
 volumes from different subjects or spaces.
 
 ## Beta values
 
-`betas_fithrf_GLMdenoise_RR`, stored as **int16**, converted to percent signal
-change by dividing by **300** once, at the end of extraction. No other scaling,
+`betas_fithrf_GLMdenoise_RR`, stored as int16, converted to percent signal
+change by dividing by 300 once, at the end of extraction. No other scaling,
 detrending, z-scoring or baseline correction is applied.
+See the manual's [File format issues for betas](https://cvnlab.slite.page/p/6CusMRYfk0/Functional-data-NSD#035bbb1e)
+and [Results of single-trial GLM](https://cvnlab.slite.page/p/6CusMRYfk0/Functional-data-NSD#bd0cbb9f).
 
 Axis order differs between formats and both are handled explicitly:
 
@@ -59,29 +84,25 @@ Axis order differs between formats and both are handled explicitly:
 Full NIfTI downloads would be 40 × 467 MB ≈ 18 GB. Only the 30 sessions that
 contain special100 trials are needed, and only up to the last needed volume.
 
-Chosen approach: resumable **compressed prefix** download per session plus
+Chosen approach: resumable compressed prefix download per session plus
 sequential gzip decoding, keeping only the requested time points in memory.
 Measured: 407 MB / 5 min for session 09 (last volume 575).
 
 Remote HDF5 chunk reads were benchmarked and rejected as the primary path:
 chunks are one voxel each (1,500 bytes), scattered across a 1.09 GB file, and
-one chunk costs 2–3 s over HTTP (60 voxels pulled 315 MB). HDF5 is used only
+one chunk costs 2-3 s over HTTP (60 voxels pulled 315 MB). HDF5 is used only
 for an independent spot-check of the NIfTI path.
 
-Since each participant needs its own ~17 GB of prefixes, ranges are now
+Since each participant needs its own ~17 GB of prefixes, ranges are
 fetched concurrently (default 6 workers, 4 MB chunks) while responses are
-still written strictly in order. The initial pilot measured ~0.2 MB/s
-sequential versus ~0.4 MB/s with 6–8 concurrent ranges; later subjects
-sustained ~4–5 MB/s (11–15 GB per subject in 30–55 minutes). More than 12
-workers did not help. A stalled range therefore costs one chunk, not the whole
-session, and progress is logged per chunk. Transient DNS or connection
-failures retry with backoff and resume from the on-disk prefix, so an
-interrupted run does not restart a session.
+written strictly in order. Progress is logged per chunk. Transient DNS or
+connection failures retry with backoff and resume from the on-disk prefix,
+so an interrupted run does not restart a session.
 
 ## Repetitions
 
 Each special100 image is seen exactly 3 times by each subject. Default
-combination is the **arithmetic mean**; `median` and `none` (keep all 300
+combination is the arithmetic mean; `median` and `none` (keep all 300
 rows) are available. `rep_sd.npy` keeps the across-repetition SD for QC.
 
 ## Cross-subject evaluation
@@ -90,21 +111,22 @@ Eight validated participants are compared on the same 100-image `special100`
 set. Each participant keeps their own ROI, grid, betas and cache; only image
 IDs and model features are shared, so no voxel correspondence is assumed.
 
+For the V1 noise ceiling, rank-transform each participant's RDM upper triangle
+and compare it with the mean rank-RDM of all participants (upper) or all *other*
+participants (lower), averaging Spearman ρ over participants (Nili et al.,
+2014). Image IDs and their order must match exactly; no silent reordering or
+interpolation is allowed. The same calculation applies to validated
+cross-stimulus holdout subjects on identical IDs, with layer mean ρ normalized
+by the lower bound only when it is positive. The three-repetition
+Spearman-Brown extrapolation is labeled as a secondary heuristic.
+
 Layer selection is leave-one-subject-out: the layer with the best mean training
-ρ is fixed before the held-out subject is scored, so held-out scores never
-enter selection. The shared image set holds stimulus composition fixed but
-makes folds correlated; results are descriptive about participants, not a
-population estimate.
+ρ is fixed before the held-out subject is scored. See
+[Limitations](../../README.md#limitations) for the scope of fold comparisons.
 
-Two additions guard against over-reading "`conv2_1` won every fold":
-
-- `layer_selection_counts` records how often each layer was chosen.
-- `paired_layer_comparison` keeps each subject paired and reports the
-  per-subject ρ difference between the two best layers, a subject bootstrap
-  interval and an exact sign test. Averaging ρ over subjects first would let a
-  uniformly weaker subject distort the ranking; the paired difference does not.
-  Subject 07 individually preferred `conv3_1`, yet the training mean still
-  selected `conv2_1`, which scored ρ = 0.308 on that subject.
+`paired_layer_comparison` keeps each subject paired rather than averaging
+scores across subjects first; `layer_selection_counts` records fold choices.
+The numerical outcomes are in [Results](RESULTS.md#development-special100).
 
 The cross-stimulus stage (`--holdout`) reuses the frozen 25-image `holdout25`
 set. For each held-out participant the layer is still selected from training
@@ -114,18 +136,16 @@ RDMs are identical across subjects on both image sets, and that every stored
 summary reproduces its saved RDMs. `holdout25` was frozen for subject 01, so it
 is unseen for the other participants but is not a fresh random draw.
 
-Who can enter this stage is fixed by the public release, not by our choice.
 HEAD probes find 40 beta sessions for subjects 01, 02, 05 and 07, 32 for 03
-and 06, and 30 for 04 and 08; the remaining keys genuinely do not exist.
+and 06, and 30 for 04 and 08. See
+[Limitations](../../README.md#limitations) for the availability constraint.
 Requiring all eight subjects would leave only 14 of the 25 holdout images with
 three trials each (91 pairs), while the four complete subjects cover all 25.
-We report the four-subject full-holdout analysis (mean ρ = 0.394,
-`conv2_1` selected 4/4) and keep the eight-subject `special100` LOSO as the
-development result, rather than lowering the holdout to a 14-image subset.
-Subject 05's bootstrap interval includes zero and its own holdout best is
-`conv1_1`; that heterogeneity is reported rather than smoothed away.
+The four-subject full-holdout analysis is a sensitivity analysis; the
+eight-subject `special100` LOSO is the development result. See
+[Results](RESULTS.md#sensitivity) for the heterogeneity and estimates.
 
-## First-30-session holdout sets (new)
+## First-30-session holdout sets
 
 The public first-30-session eligibility is 515 shared images with three
 repetitions for every subject. All 100 `special100` images are inside it; the
@@ -143,38 +163,46 @@ Two frozen holdout definitions follow from trial-session metadata only:
   selection provenance JSON are verified on every extraction and overwrite-tamper
   checked.
 
-The new 25-image set is the primary prospective holdout for both the
-subject-01 across-stimuli generalization (fixed `conv2_1` from `special100`)
-and the eight-subject leave-one-subject-out × cross-stimulus analysis. The
-14-image set is reported separately with the same selection rules. Neither
-result replaces the original 100-image or 25-image analyses.
+### Holdout freeze chronology
 
-Completed results on the frozen random `holdout25_first30` set:
+- Original `holdout25`: the seeded (`20261212`) 25-image list in
+  `data/raw/metadata/holdout25.tsv` was frozen after the subject-01
+  `special100` development layer was available and before subject 01 was
+  scored on those 25 images. It has no separate `holdout25_selection.json`:
+  the seed, disjoint-ID rule and TSV verification are in `metadata.py`. It
+  was later reused for the four-subject cross-stimulus sensitivity analysis,
+  not freshly drawn for those participants.
+- `holdout25_first30`: the local
+  `data/raw/metadata/holdout25_first30_selection.json` records seed
+  `20261216`, the 401-image eligible-pool hash, the excluded `special100`
+  and original `holdout25` IDs, and the 25 selected IDs. It was defined
+  after the `holdout25` results were known, including the earlier
+  four-subject comparison. The IDs were drawn without fMRI responses or RSA
+  scores and frozen before their own evaluation. See
+  [Limitations](../../README.md#limitations) for the implication.
+- `holdout14_first30`: the local
+  `data/raw/metadata/holdout14_first30_selection.json` records no seed:
+  it deterministically retains the 14 original `holdout25` IDs eligible
+  for all eight subjects in sessions 1-30. This availability-based
+  definition followed the original `holdout25` results and precedes its
+  own eight-subject evaluation. These images had already been scored in
+  the original holdout for the four complete subjects.
 
-- Subject 01, fixed `conv2_1`: ρ = 0.4365 (95% image bootstrap 0.1690–0.6458),
-  consistent with its earlier `holdout25` score of 0.4350.
-- Eight-subject LOSO × cross-stimulus: `conv2_1` selected in 8/8 folds, mean
-  holdout ρ = 0.2143 (min 0.0862, max 0.4365), own holdout best in 4/8, and
-  only two of eight image-bootstrap intervals exclude zero. This is weaker
-  than the 0.2821 `special100` development mean and the earlier four-subject
-  `holdout25` mean. It is reported as the primary prospective result without
-  replacing or pooling the earlier analyses.
-- All eight subjects' `holdout25_first30` extractions validated at 23 pass,
-  0 fail, 0 skip; the official VGG16 checkpoint hash matched the frozen
-  development baseline.
+The Dec 12 development analysis preceded the Dec 16 first-30 holdout
+addition, which introduced the selection code, descriptions and results
+together. The selection JSONs document rules and IDs, not timestamps;
+the milestone dates do not establish a separate within-commit freeze time
+for either first-30 set. The "after earlier results" ordering is documented
+by the analyses and their stated sequence, not by a timestamp in those JSONs.
 
-Secondary `holdout14_first30` results (14 original-holdout images eligible in
-sessions 1–30 for all eight; not a new random sample, only 91 pairs):
+The eight-subject leave-one-subject-out × cross-stimulus analysis on the new
+25-image set is the primary reported result; subject-01 generalization
+is a diagnostic within it. The 14-image
+set is a separate sensitivity analysis; `special100` is the development
+result and the four-subject original holdout is another sensitivity analysis.
 
-- All eight extractions validated at 23 pass, 0 fail, 0 skip.
-- Subject 01, fixed `conv2_1`: ρ = 0.4835 (95% image bootstrap 0.0282–0.7317);
-  its diagnostic best was `conv1_1` (0.5185).
-- Eight-subject LOSO × cross-stimulus: `conv2_1` selected 8/8, mean holdout
-  ρ = 0.4267 (min −0.0342, max 0.7050), 4/8 intervals excluding zero, selected
-  layer matching the subject's own holdout best in 3/8. The higher point
-  estimate than the primary 25-image set comes with wider intervals and an
-  availability-selected subset, so it is reported separately and not treated
-  as stronger evidence or as a replacement for `holdout25_first30`.
+The analyses' scores and intervals are in [Results](RESULTS.md); extraction
+check coverage is in [Validation](VALIDATION.md#validation-check-coverage-by-run-type).
 
 ## Validation philosophy
 
@@ -191,11 +219,12 @@ sessions 1–30 for all eight; not a new random sample, only 91 pairs):
 - `trial_responses.npy` always keeps the unaggregated trials, aligned with
   `trial_manifest.csv`. Aggregation is lossy; the trials are the evidence.
 - `image_ids.npy` is built from `trials.groupby("image_index")["nsd_id"].first()`
-  so it is in **matrix row order**, which is the order `aggregate_repetitions`
-  produces (sorted `image_index`). The previous version wrote all 300 trial
-  ids beside a 100-row matrix; that is now a failing check, not a comment.
+  so it is in matrix row order, which is the order `aggregate_repetitions`
+  produces (sorted `image_index`). An ID/matrix row mismatch fails validation.
 - Shapes are validated separately for the trial matrix and the averaged
   matrix, and the ids/metadata are checked against them row by row.
+- `rep_sd.npy` and session-only aggregated arrays are removed when they do not
+  apply to the current run.
 
 ## Publication gate
 
@@ -219,12 +248,20 @@ Two independent layers refuse to trust a range response:
   the total size, and the body length for every chunk. A short body is
   accepted only when the server also reports that it is the end of the file;
   otherwise the bytes are discarded and the download fails.
+- `io_remote.download()` validates resumed responses (status, range offset,
+  total size and body length) before appending. A complete-sized `.part` file
+  is promoted only if a supplied SHA-256 matches; otherwise it is redownloaded.
+  Existing destination files are checked against a supplied SHA-256 before
+  reuse, and mismatches are redownloaded. Without a trusted checksum, reuse of
+  an existing file is based on size/existence, not cryptographic verification.
 
 ## Cache validation
 
-A session cache is reused only when its signature matches (volumes, mask
-SHA-1, atlas grid SHA-1) and the stored array is int16 with the expected
-`(n_volumes, n_voxels)` shape and finite values. Structurally bad arrays are
-re-extracted; an atlas/beta grid mismatch is a hard error because
-re-downloading cannot fix it. Every processed session's beta affine is also
-compared against the atlas grid during extraction.
+A session cache and its compressed prefix are named by subject, space,
+beta variant, session and source URL identity. A session cache is reused only
+when its signature matches the exact source URL and selected volumes, mask
+SHA-1 and atlas grid SHA-1, and its stored int16 array has the expected
+`(n_volumes, n_voxels)` shape. Structurally bad arrays are re-extracted;
+an atlas/beta grid mismatch is a hard error because re-downloading cannot
+fix it. Every processed session's beta affine is also compared against the
+atlas grid during extraction.

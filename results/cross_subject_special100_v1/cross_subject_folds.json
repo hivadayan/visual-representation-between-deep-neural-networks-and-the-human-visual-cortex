@@ -1,0 +1,250 @@
+[
+  {
+    "subject": "subj01_special100_v1",
+    "held_out_score": 0.3535177318102196,
+    "selected_layer": "conv2_1",
+    "training_mean_scores": {
+      "conv1_1": 0.16069364493717816,
+      "conv1_2": 0.07501000991063099,
+      "conv2_1": 0.2719517119073878,
+      "conv2_2": 0.14728848189916985,
+      "conv3_1": 0.2517281191047819,
+      "conv3_2": 0.16936048824411903,
+      "conv3_3": 0.0633402587033277,
+      "conv4_1": 0.1181912687573402,
+      "conv4_2": 0.05976212852514142,
+      "conv4_3": 0.028752459153499253,
+      "conv5_1": 0.053879129787161535,
+      "conv5_2": 0.02848994853480419,
+      "conv5_3": 0.03504830566222228
+    },
+    "held_out_mean_rho_across_layers": 0.14308183768498298,
+    "held_out_best_layer_diagnostic": "conv2_1",
+    "held_out_image_bootstrap_interval": {
+      "lower": 0.23286893262703717,
+      "upper": 0.4723230237658039,
+      "seed": 20261212,
+      "replicates": 2000,
+      "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+      "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+    },
+    "image_ids_equal_to_reference": true
+  },
+  {
+    "subject": "subj02_special100_v1",
+    "held_out_score": 0.33921383501963276,
+    "selected_layer": "conv2_1",
+    "training_mean_scores": {
+      "conv1_1": 0.16449759111213083,
+      "conv1_2": 0.076746411576565,
+      "conv2_1": 0.2739951257346145,
+      "conv2_2": 0.15295404967056125,
+      "conv3_1": 0.25201207642861356,
+      "conv3_2": 0.16739815766137087,
+      "conv3_3": 0.06484047995383704,
+      "conv4_1": 0.11536073833771232,
+      "conv4_2": 0.057103248893453716,
+      "conv4_3": 0.02743452106034102,
+      "conv5_1": 0.05165965783178435,
+      "conv5_2": 0.02638288207706694,
+      "conv5_3": 0.03299212826928142
+    },
+    "held_out_mean_rho_across_layers": 0.1431458535031384,
+    "held_out_best_layer_diagnostic": "conv2_1",
+    "held_out_image_bootstrap_interval": {
+      "lower": 0.18804144891896774,
+      "upper": 0.463351380289184,
+      "seed": 20261212,
+      "replicates": 2000,
+      "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+      "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+    },
+    "image_ids_equal_to_reference": true
+  },
+  {
+    "subject": "subj03_special100_v1",
+    "held_out_score": 0.2957621328061473,
+    "selected_layer": "conv2_1",
+    "training_mean_scores": {
+      "conv1_1": 0.16388205037808742,
+      "conv1_2": 0.07912127313485436,
+      "conv2_1": 0.2802025117651124,
+      "conv2_2": 0.1535983328120285,
+      "conv3_1": 0.2590858425602812,
+      "conv3_2": 0.17694915093596925,
+      "conv3_3": 0.07018383587038636,
+      "conv4_1": 0.12457526896999481,
+      "conv4_2": 0.06690818464482205,
+      "conv4_3": 0.033177317885263465,
+      "conv5_1": 0.053558521386584054,
+      "conv5_2": 0.02486667295262256,
+      "conv5_3": 0.0316173508182448
+    },
+    "held_out_mean_rho_across_layers": 0.11388087515325923,
+    "held_out_best_layer_diagnostic": "conv2_1",
+    "held_out_image_bootstrap_interval": {
+      "lower": 0.165435866456664,
+      "upper": 0.4179874463874011,
+      "seed": 20261212,
+      "replicates": 2000,
+      "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+      "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+    },
+    "image_ids_equal_to_reference": true
+  },
+  {
+    "subject": "subj04_special100_v1",
+    "held_out_score": 0.3069107413437803,
+    "selected_layer": "conv2_1",
+    "training_mean_scores": {
+      "conv1_1": 0.15633125015300836,
+      "conv1_2": 0.07076063293277472,
+      "conv2_1": 0.2786098534025934,
+      "conv2_2": 0.15160864195413515,
+      "conv3_1": 0.2528863545518845,
+      "conv3_2": 0.1706037679645862,
+      "conv3_3": 0.06439959354936221,
+      "conv4_1": 0.1192974311199416,
+      "conv4_2": 0.06017104707731024,
+      "conv4_3": 0.029425584353170907,
+      "conv5_1": 0.05208464356408985,
+      "conv5_2": 0.02527415638638174,
+      "conv5_3": 0.03324222242427915
+    },
+    "held_out_mean_rho_across_layers": 0.14243610151980787,
+    "held_out_best_layer_diagnostic": "conv2_1",
+    "held_out_image_bootstrap_interval": {
+      "lower": 0.15462921312636238,
+      "upper": 0.44008108928118456,
+      "seed": 20261212,
+      "replicates": 2000,
+      "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+      "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+    },
+    "image_ids_equal_to_reference": true
+  },
+  {
+    "subject": "subj05_special100_v1",
+    "held_out_score": 0.22673536281134674,
+    "selected_layer": "conv2_1",
+    "training_mean_scores": {
+      "conv1_1": 0.1621510714230137,
+      "conv1_2": 0.08318160121712427,
+      "conv2_1": 0.2900634789072268,
+      "conv2_2": 0.16155135294697054,
+      "conv3_1": 0.2657652438633518,
+      "conv3_2": 0.18184363047903568,
+      "conv3_3": 0.0741521260922824,
+      "conv4_1": 0.12555293710071724,
+      "conv4_2": 0.06615019126135502,
+      "conv4_3": 0.036757616902714244,
+      "conv5_1": 0.05482740347086947,
+      "conv5_2": 0.02495839486667224,
+      "conv5_3": 0.03407842895216965
+    },
+    "held_out_mean_rho_across_layers": 0.09056163333904672,
+    "held_out_best_layer_diagnostic": "conv2_1",
+    "held_out_image_bootstrap_interval": {
+      "lower": 0.09714880912353858,
+      "upper": 0.3533175936574619,
+      "seed": 20261212,
+      "replicates": 2000,
+      "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+      "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+    },
+    "image_ids_equal_to_reference": true
+  },
+  {
+    "subject": "subj06_special100_v1",
+    "held_out_score": 0.20938715875091898,
+    "selected_layer": "conv2_1",
+    "training_mean_scores": {
+      "conv1_1": 0.17040990885862045,
+      "conv1_2": 0.08214480951931728,
+      "conv2_1": 0.2925417937730022,
+      "conv2_2": 0.16590085432468435,
+      "conv3_1": 0.2710816374331231,
+      "conv3_2": 0.18430324875228266,
+      "conv3_3": 0.07700316017419195,
+      "conv4_1": 0.13077776477706812,
+      "conv4_2": 0.07070159539572861,
+      "conv4_3": 0.03714616701186297,
+      "conv5_1": 0.06010367209861235,
+      "conv5_2": 0.0326856175113419,
+      "conv5_3": 0.040097954514453985
+    },
+    "held_out_mean_rho_across_layers": 0.0615575605216999,
+    "held_out_best_layer_diagnostic": "conv2_1",
+    "held_out_image_bootstrap_interval": {
+      "lower": 0.07969058078463488,
+      "upper": 0.3270702671792242,
+      "seed": 20261212,
+      "replicates": 2000,
+      "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+      "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+    },
+    "image_ids_equal_to_reference": true
+  },
+  {
+    "subject": "subj07_special100_v1",
+    "held_out_score": 0.30824438724441117,
+    "selected_layer": "conv2_1",
+    "training_mean_scores": {
+      "conv1_1": 0.15982546956599153,
+      "conv1_2": 0.0727557694546803,
+      "conv2_1": 0.2784193325596461,
+      "conv2_2": 0.15200438303792155,
+      "conv3_1": 0.2479478729366052,
+      "conv3_2": 0.16763498590530798,
+      "conv3_3": 0.06264529378050109,
+      "conv4_1": 0.11360927727250876,
+      "conv4_2": 0.05486595245378341,
+      "conv4_3": 0.022186777413666516,
+      "conv5_1": 0.04475796503994763,
+      "conv5_2": 0.017630315281299613,
+      "conv5_3": 0.024607200644825855
+    },
+    "held_out_mean_rho_across_layers": 0.16710010833579456,
+    "held_out_best_layer_diagnostic": "conv3_1",
+    "held_out_image_bootstrap_interval": {
+      "lower": 0.17722080182406152,
+      "upper": 0.4292700067880437,
+      "seed": 20261212,
+      "replicates": 2000,
+      "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+      "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+    },
+    "image_ids_equal_to_reference": true
+  },
+  {
+    "subject": "subj08_special100_v1",
+    "held_out_score": 0.2174083653754773,
+    "selected_layer": "conv2_1",
+    "training_mean_scores": {
+      "conv1_1": 0.17287163523056565,
+      "conv1_2": 0.08578115939651122,
+      "conv2_1": 0.29139590711235097,
+      "conv2_2": 0.1631765211984215,
+      "conv3_1": 0.26826296248531484,
+      "conv3_2": 0.1825694398774959,
+      "conv3_3": 0.07438299314538499,
+      "conv4_1": 0.1294592753912926,
+      "conv4_2": 0.06851865509745657,
+      "conv4_3": 0.03661110246471693,
+      "conv5_1": 0.05712677767782099,
+      "conv5_2": 0.030942729241069413,
+      "conv5_3": 0.03931964321738206
+    },
+    "held_out_mean_rho_across_layers": 0.06935415115704947,
+    "held_out_best_layer_diagnostic": "conv2_1",
+    "held_out_image_bootstrap_interval": {
+      "lower": 0.08028318052040229,
+      "upper": 0.3438497203098056,
+      "seed": 20261212,
+      "replicates": 2000,
+      "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+      "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+    },
+    "image_ids_equal_to_reference": true
+  }
+]

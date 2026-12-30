@@ -14,7 +14,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from nsd_extract.config import TRIALS_PER_SESSION
 from nsd_extract.metadata import ExpDesign
 
 SPATIAL = (81, 104, 83)

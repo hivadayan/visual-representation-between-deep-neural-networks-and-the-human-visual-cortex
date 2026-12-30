@@ -7,16 +7,14 @@ persisted under ``data/raw`` (inputs and caches) or ``data/processed``
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from . import __version__
 from .aggregate import aggregate_repetitions
-from .betas import parse_nifti_header, percent_signal_change
+from .betas import percent_signal_change
 from .config import S3_BASE, Config
 from .design import (
     build_trial_table,
@@ -31,7 +29,6 @@ from .metadata import (
     ensure_first30_old_holdout_ids,
     ensure_holdout_ids,
     load_all,
-    load_id_list,
 )
 from .roi import (
     assert_same_grid,
@@ -183,7 +180,6 @@ def run(
     cfg.ensure_dirs()
     report = Report()
 
-    # ---------------------------------------------------------------- inputs
     required_inputs = (
         cfg.expdesign_mat, cfg.stim_info_csv, cfg.special100_tsv,
         cfg.shared1000_tsv, cfg.atlas_path, cfg.nsdgeneral_path,
@@ -203,7 +199,6 @@ def run(
 
     run_check(report, "inputs: metadata and ROI files present", _inputs)
 
-    # ---------------------------------------------------------------- design
     design, stim_info, special, shared, subset, table = load_context(cfg)
     run_check(
         report,
@@ -241,7 +236,6 @@ def run(
     )
     trials = select_trials(table, subset, only_session)
 
-    # -------------------------------------------------------------------- ROI
     atlas, atlas_affine, atlas_shape = load_volume(cfg.atlas_path)
     mask = roi_mask(atlas, cfg.roi_labels)
     vox = voxel_indices(mask)
@@ -257,7 +251,6 @@ def run(
         lambda: f"shape {atlas_shape}, zooms {_zooms(cfg.atlas_path)}",
     )
 
-    # ---------------------------------------------------------------- extract
     if verbose:
         print(f"[2/5] extracting {len(trials)} trials from "
               f"{trials['session'].nunique()} session(s)")
@@ -291,7 +284,6 @@ def run(
     run_check(report, "scaling: finite values only",
               lambda: _finite(data))
 
-    # ------------------------------------------------------------ aggregate
     trial_data = data  # (n_trials, n_voxels) percent signal change
     # Image-level outputs only exist when repetitions were actually combined.
     # ``method='none'`` and session-restricted runs keep one row per trial,
@@ -322,9 +314,6 @@ def run(
                    vox, only_session, method, network_check, stim_info, atlas)
 
 
-# --------------------------------------------------------------------------- #
-# Small helpers used by the checks
-# --------------------------------------------------------------------------- #
 def _check_subset(subset: np.ndarray, shared: np.ndarray, *,
                   expected: int | None = None) -> str:
     if expected is not None and len(subset) != expected:
@@ -383,9 +372,6 @@ def _finite(data: np.ndarray) -> str:
 
 
 
-# --------------------------------------------------------------------------- #
-# Spatial checks across sessions
-# --------------------------------------------------------------------------- #
 def _check_session_grids(cfg, trials, atlas_shape, atlas_affine) -> str:
     """Every processed session must share the atlas voxel grid."""
     sessions = sorted(int(s) for s in trials["session"].unique())
@@ -403,12 +389,7 @@ def _check_session_grids(cfg, trials, atlas_shape, atlas_affine) -> str:
     return f"{len(sessions)} session(s) share the atlas grid"
 
 
-# --------------------------------------------------------------------------- #
-# Output writing + report
-# --------------------------------------------------------------------------- #
-# Files that together form a publishable dataset. They are written only when
-# every essential check passed, so a failed run can never leave arrays that
-# look like a valid matrix.
+# These files are removed together if publication is blocked.
 FINAL_DATASETS = (
     "fmri_v1.npy",
     "image_ids.npy",
@@ -523,7 +504,6 @@ def _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask, vox,
 
     np.savez_compressed(cfg.roi_mask_npz, mask=mask, voxels=vox)
 
-    # ------------------------------------------------------------- checks
     run_check(
         report,
         "output: trial responses shape",
@@ -570,8 +550,6 @@ def _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask, vox,
         lambda: f"dtype {matrix.dtype}, {_finite(matrix)}",
     )
 
-    # In a session-restricted run some images still carry all their repetitions,
-    # which lets us exercise the aggregation step on real data.
     session_agg_path = out / "fmri_v1_session_aggregated.npy"
     wrote_session_agg = False
     if only_session is not None:
@@ -595,7 +573,6 @@ def _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask, vox,
                 lambda: f"{len(complete)} images x {agg.shape[1]} voxels, "
                         f"3 repetitions each (session {only_session})",
             )
-    # Remove stale auxiliary output from a previous run/config.
     if not wrote_session_agg and session_agg_path.exists():
         session_agg_path.unlink()
 
@@ -626,7 +603,6 @@ def _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask, vox,
               _hdf5_cross_check,
               skip=None if network_check else "network check disabled (--offline)")
 
-    # --------------------------------------------------------- publication
     failures = [c for c in report.checks if c.status == "fail"]
     published = not failures
     rep_sd_path = out / "rep_sd.npy"
@@ -721,11 +697,6 @@ def _finish(cfg, report, trials, trial_data, matrix, rep_sd, raw, mask, vox,
                 "hdf5_cross_check_status": (hdf5_check.status if hdf5_check else None),
                 "skipped_checks": [c.name for c in report.checks if c.status == "skip"],
                 "failed_checks": [c.name for c in report.checks if c.status == "fail"],
-                "note": (
-                    "Skipped checks mean required evidence was not gathered. "
-                    "A report with skips is not scientifically validated, and "
-                    "synthetic/offline runs do not substitute for real-data checks."
-                ),
             },
         },
     )

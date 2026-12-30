@@ -2,9 +2,9 @@
 
 Examples
 --------
-    python -m nsd_extract.cli fetch
-    python -m nsd_extract.cli extract --only-session 9
-    python -m nsd_extract.cli extract            # full special100 run
+    nsd-extract fetch
+    nsd-extract extract --only-session 9
+    nsd-extract extract            # full special100 run
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 from dataclasses import replace
+from pathlib import Path
 
 from .config import (
     Config,
@@ -65,6 +66,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="local torchvision VGG16 state_dict when online weights are unavailable")
     rsa.add_argument("--fetch-weights", action="store_true",
                      help="retrieve official VGG16 weights from PyTorch's S3 mirror using verified ranges")
+    rsa.add_argument("--controls", action="store_true",
+                     help=("also run untrained-weight, pixel and Gabor controls plus "
+                           "V1 label-permutation tests; writes baselines.csv"))
     generalize = sub.add_parser(
         "rsa-generalize",
         help="select the best layer on special100 and score it on holdout25",
@@ -97,12 +101,31 @@ def build_parser() -> argparse.ArgumentParser:
     cross.add_argument("--output-dir", default=None)
     cross.add_argument("--n-bootstrap", type=int, default=2000)
     cross.add_argument("--seed", type=int, default=20261212)
+    figures = sub.add_parser("figures", help="plot saved VGG16/V1 RSA results")
+    figures.add_argument("out", type=Path, help="RSA output directory")
+    figures.add_argument("--fig-dir", type=Path, default=None)
+    figures.add_argument("--order", choices=("clustered", "native"), default="clustered")
+    figures.add_argument("--export-pdf-dir", type=Path, default=None)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.command == "figures":
+        from .figures import export_annotated_pdfs, make_figures, _read_layer_scores, _read_summary
+
+        manifest = make_figures(args.out, args.fig_dir, order_mode=args.order)
+        if args.export_pdf_dir is not None:
+            fig_dir = args.fig_dir or args.out / "figures"
+            pdfs = export_annotated_pdfs(
+                fig_dir, args.export_pdf_dir,
+                summary=_read_summary(args.out),
+                layer_scores=_read_layer_scores(args.out),
+            )
+            manifest["annotated_pdfs"] = [str(p) for p in pdfs]
+        print(json.dumps(manifest["figures"], indent=2))
+        return 0
     cfg = Config(
         subject=getattr(args, "subject", 1),
         subset=getattr(args, "subset", "special100"),
@@ -125,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
             source=args.source or STIMULI_URL, batch_size=args.batch_size,
             device=args.device, pool_size=args.pool_size,
             fetch_only=args.fetch_only, weights_path=weights_path,
+            controls=args.controls,
         )
         print(result)
         return 0

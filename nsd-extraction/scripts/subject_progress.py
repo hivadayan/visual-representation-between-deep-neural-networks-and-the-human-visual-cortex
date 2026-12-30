@@ -171,11 +171,13 @@ def main() -> int:
                         help="single participant (default 2 when --subjects is absent)")
     parser.add_argument("--subjects", type=int, nargs="+", default=None,
                         help="several participants, e.g. --subjects 3 4 5")
-    parser.add_argument("--data-root", default=os.environ.get(
-        "NSD_DATA_ROOT", r"C:\Users\user\nsd-extract-data"))
+    parser.add_argument("--data-root", default=os.environ.get("NSD_DATA_ROOT"),
+                        help="data directory (default: $NSD_DATA_ROOT)")
     parser.add_argument("--state-dir", default=None,
                         help="state directory (default: <data-root>)")
     args = parser.parse_args()
+    if not args.data_root:
+        parser.error("set NSD_DATA_ROOT or pass --data-root")
 
     subjects = args.subjects or ([args.subject] if args.subject else [2])
     root = Path(args.data_root)

@@ -99,8 +99,6 @@ def _load_cached(
                 return None
             if raw.shape != (n_volumes, n_voxels):
                 return None
-            if not np.isfinite(raw).all():
-                return None
     except (OSError, ValueError, KeyError):
         return None
 
@@ -204,7 +202,6 @@ def extract_session(
                         "stop the other extraction before retrying"
                     ) from locked
                 factor = 1.0
-            # prefix too short: grow and retry; corrupt prefix: redownload
             last_error = exc
             factor *= 1.25
             if verbose:

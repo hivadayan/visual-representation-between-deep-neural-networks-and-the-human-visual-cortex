@@ -1,9 +1,7 @@
 """Validation checks and the machine-readable report.
 
-Every check is recorded with one of three states: ``pass``, ``fail`` or
-``skip``. A skipped check means the evidence was not gathered - for example a
-network-dependent cross-check that was not run - and must never be reported as
-a pass.
+Checks record ``pass``, ``fail`` or ``skip``. A network check that did not run
+is recorded as skipped.
 """
 
 from __future__ import annotations

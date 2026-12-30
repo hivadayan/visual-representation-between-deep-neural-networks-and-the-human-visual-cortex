@@ -1,10 +1,7 @@
 """Thesis invariants for the NSD special100 / subj01 / V1 RSA pipeline.
 
-These tests check the properties the analysis depends on, using the real
-project modules and the synthetic design fixtures. They never contact the
-network and never claim real-data measurements: shapes such as
-``100 x 1350`` are exercised as structural contracts of the pipeline, not as
-evidence that a particular subject's data has been downloaded.
+These offline tests use synthetic design fixtures. Shapes such as
+``100 x 1350`` are structural contracts.
 
 Covered invariants
 ------------------
@@ -54,9 +51,6 @@ def _correlation_rdm(features: np.ndarray) -> np.ndarray:
     return rdm
 
 
-# --------------------------------------------------------------------------- #
-# Alignment
-# --------------------------------------------------------------------------- #
 def test_trial_order_alignment_follows_design_and_stim_info(design, stim_info):
     """Rows must be ordered by image, then repetition, with exact trial ids."""
     table = build_trial_table(design, 1)
@@ -96,9 +90,6 @@ def test_special100_selection_keeps_design_row_order(design):
         [[0, 1, 2]] * N_IMAGES
 
 
-# --------------------------------------------------------------------------- #
-# Repetition averaging
-# --------------------------------------------------------------------------- #
 def test_repetition_averaging_collapses_300_trials_to_100_images(design):
     """300 fMRI trials -> 100 images; each row is the exact mean of its 3 reps."""
     ids = np.arange(1, N_IMAGES + 1, dtype=np.int64)
@@ -142,9 +133,6 @@ def test_repetition_averaging_is_permutation_invariant():
     np.testing.assert_allclose(agg_perm, agg, rtol=0, atol=1e-6)
 
 
-# --------------------------------------------------------------------------- #
-# RDM properties
-# --------------------------------------------------------------------------- #
 def test_rdm_is_symmetric_with_zero_diagonal_and_bounded():
     """A valid RDM is a symmetric, zero-diagonal, bounded dissimilarity matrix."""
     rng = np.random.default_rng(0)
@@ -173,9 +161,6 @@ def test_rdm_permutation_equivariance():
     )
 
 
-# --------------------------------------------------------------------------- #
-# Leakage
-# --------------------------------------------------------------------------- #
 def test_no_cross_image_leakage_in_trials_metadata_or_averaging(design, stim_info):
     """Every trial, metadata field and averaged row must belong to one image."""
     ids = np.array([7, 3], dtype=np.int64)
@@ -208,9 +193,6 @@ def test_no_cross_image_leakage_in_trials_metadata_or_averaging(design, stim_inf
     assert agg[:, 0].tolist() == ids.astype(np.float32).tolist()
 
 
-# --------------------------------------------------------------------------- #
-# Determinism
-# --------------------------------------------------------------------------- #
 def test_determinism_of_design_aggregation_and_rdm():
     """Repeated runs on identical inputs must be bit-identical."""
     rng_a = np.random.default_rng(11)

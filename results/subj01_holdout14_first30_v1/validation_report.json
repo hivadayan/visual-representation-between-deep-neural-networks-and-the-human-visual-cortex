@@ -1,0 +1,203 @@
+{
+  "generated_at": "2026-12-16T10:10:08Z",
+  "software": {
+    "python": "3.10.11",
+    "numpy": "2.2.6",
+    "platform": "Windows-10-10.0.26300-SP0"
+  },
+  "config": {
+    "project_root": "nsd-extraction",
+    "subject": 1,
+    "space": "func1pt8mm",
+    "atlas": "prf-visualrois",
+    "roi_name": "V1",
+    "roi_labels": [
+      1,
+      2
+    ],
+    "beta_variant": "betas_fithrf_GLMdenoise_RR",
+    "subset": "holdout14_first30",
+    "holdout_seed": 20261212,
+    "holdout_size": 25,
+    "first30_seed": 20261216,
+    "first30_sessions": 30,
+    "beta_scaling": 300.0,
+    "run_suffix": ""
+  },
+  "summary": {
+    "pass": 23,
+    "fail": 0,
+    "skip": 0
+  },
+  "scientifically_validated": true,
+  "checks": [
+    {
+      "name": "inputs: metadata and ROI files present",
+      "status": "pass",
+      "detail": "6 required files present"
+    },
+    {
+      "name": "design: 30,000 trials x 10,000 images for subject",
+      "status": "pass",
+      "detail": "30000 trials, 73000 max nsdId"
+    },
+    {
+      "name": "design: every image seen exactly 3 times",
+      "status": "pass",
+      "detail": "ok"
+    },
+    {
+      "name": "ids: holdout14_first30 is a subset of shared1000",
+      "status": "pass",
+      "detail": "14 ids, all present in shared1000"
+    },
+    {
+      "name": "design: holdout images fully presented within sessions 1-30",
+      "status": "pass",
+      "detail": "14 images × 3 repetitions within sessions 1-30 (42 trials)"
+    },
+    {
+      "name": "mapping: trial indices agree with nsd_stim_info_merged.csv",
+      "status": "pass",
+      "detail": "{'images_checked': 14, 'mismatches': 0}"
+    },
+    {
+      "name": "roi: V1 voxel count",
+      "status": "pass",
+      "detail": "V1 has 1350 voxels (prf-visualrois labels (1, 2))"
+    },
+    {
+      "name": "roi: 3-D volume with 1.8 mm spacing",
+      "status": "pass",
+      "detail": "shape [ 81 104  83], zooms (1.8, 1.8, 1.8)"
+    },
+    {
+      "name": "spatial: ROI affine == beta affine",
+      "status": "pass",
+      "detail": "identical"
+    },
+    {
+      "name": "spatial: ROI grid matches every processed session",
+      "status": "pass",
+      "detail": "23 session(s) share the atlas grid"
+    },
+    {
+      "name": "betas: trial count extracted",
+      "status": "pass",
+      "detail": "trials = 42"
+    },
+    {
+      "name": "betas: no all-zero trials",
+      "status": "pass",
+      "detail": "0 of 42 trials are all-zero"
+    },
+    {
+      "name": "scaling: finite values only",
+      "status": "pass",
+      "detail": "0 NaN, 0 Inf"
+    },
+    {
+      "name": "aggregate: mean over 3 repetitions per image",
+      "status": "pass",
+      "detail": "14 images x 1350 voxels, reps [3]"
+    },
+    {
+      "name": "output: trial responses shape",
+      "status": "pass",
+      "detail": "trials x voxels = (42, 1350)"
+    },
+    {
+      "name": "output: trial responses float32 and finite",
+      "status": "pass",
+      "detail": "dtype float32, 0 NaN, 0 Inf"
+    },
+    {
+      "name": "output: averaged matrix shape",
+      "status": "pass",
+      "detail": "images x voxels = (14, 1350)"
+    },
+    {
+      "name": "output: image ids match matrix rows",
+      "status": "pass",
+      "detail": "14 ids aligned row-by-row with 14 matrix rows"
+    },
+    {
+      "name": "output: image metadata matches ids",
+      "status": "pass",
+      "detail": "14 image metadata rows aligned"
+    },
+    {
+      "name": "output: trial manifest matches trial responses",
+      "status": "pass",
+      "detail": "42 trial rows agree with trial responses"
+    },
+    {
+      "name": "output: matrix float32 and finite",
+      "status": "pass",
+      "detail": "dtype float32, 0 NaN, 0 Inf"
+    },
+    {
+      "name": "validation: NIfTI betas == remote HDF5 sample",
+      "status": "pass",
+      "detail": "3 trial(s) x 6 voxels identical (int16, pre-aggregation)"
+    },
+    {
+      "name": "output: dataset published",
+      "status": "pass",
+      "detail": "final arrays written"
+    }
+  ],
+  "outputs": {
+    "published": true,
+    "trial_manifest_csv": "processed/subj01_holdout14_first30_v1/trial_manifest.csv",
+    "trial_responses_npy": "processed/subj01_holdout14_first30_v1/trial_responses.npy",
+    "image_metadata_csv": "processed/subj01_holdout14_first30_v1/image_metadata.csv",
+    "image_ids_npy": "processed/subj01_holdout14_first30_v1/image_ids.npy",
+    "fmri_v1_npy": "processed/subj01_holdout14_first30_v1/fmri_v1.npy",
+    "rep_sd_npy": "processed/subj01_holdout14_first30_v1/rep_sd.npy",
+    "roi_mask_npz": "processed/subj01_holdout14_first30_v1/roi_v1_mask.npz",
+    "validation_report_json": "processed/subj01_holdout14_first30_v1/validation_report.json",
+    "matrix_shape": [
+      14,
+      1350
+    ],
+    "trial_matrix_shape": [
+      42,
+      1350
+    ],
+    "n_images": 14,
+    "n_trials": 42,
+    "n_sessions": 23,
+    "only_session": null,
+    "aggregation": "mean"
+  },
+  "details": {
+    "published": true,
+    "publication_blocked_reason": null,
+    "roi": {
+      "atlas": "prf-visualrois",
+      "labels": [
+        1,
+        2
+      ],
+      "n_voxels": 1350,
+      "per_label": {
+        "label 1": 594,
+        "label 2": 756
+      }
+    },
+    "betas": {
+      "dataset": "betas_fithrf_GLMdenoise_RR",
+      "dtype": "int16",
+      "scaling_divisor": 300.0
+    },
+    "validation_context": {
+      "network_check_enabled": true,
+      "hdf5_cross_check_status": "pass",
+      "skipped_checks": [],
+      "failed_checks": [],
+      "note": "Skipped checks mean required evidence was not gathered. A report with skips is not scientifically validated, and synthetic/offline runs do not substitute for real-data checks."
+    }
+  },
+  "published": true
+}

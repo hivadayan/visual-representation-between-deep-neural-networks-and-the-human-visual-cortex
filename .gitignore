@@ -8,6 +8,24 @@ data/
 *.h5
 *.mat
 
+# Curated small derived results are tracked (JSON, small CSVs, PNG figures).
+!results/
+!results/**/
+!results/**/*.json
+!results/**/*.csv
+!results/**/*.png
+
+# Keep heavy arrays, betas, and raw stimuli excluded inside results/ too.
+results/**/*.npy
+results/**/*.npz
+results/**/*.nii
+results/**/*.nii.gz
+results/**/*.hdf5
+results/**/*.h5
+results/**/*.mat
+results/**/betas/
+results/**/stimuli/
+
 # Python
 __pycache__/
 *.py[cod]
@@ -20,3 +38,5 @@ dist/
 
 # Test coverage
 .coverage
+
+notes/

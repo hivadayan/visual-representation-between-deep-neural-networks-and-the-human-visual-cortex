@@ -58,9 +58,6 @@ def _parse_content_range(value: Optional[str]) -> tuple[int, int, Optional[int]]
     return start, end, size
 
 
-# --------------------------------------------------------------------------- #
-# Session handling
-# --------------------------------------------------------------------------- #
 def new_session() -> requests.Session:
     """Return a keep-alive session with a descriptive user agent."""
     s = requests.Session()
@@ -68,9 +65,6 @@ def new_session() -> requests.Session:
     return s
 
 
-# --------------------------------------------------------------------------- #
-# Small-file downloads
-# --------------------------------------------------------------------------- #
 def _content_length(headers) -> Optional[int]:
     value = headers.get("Content-Length")
     if value is None:
@@ -135,7 +129,6 @@ def download(
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists() and not force:
         if expected_size is not None and dest.stat().st_size != expected_size:
-            # An existing file with the wrong size is not a valid cache.
             dest.unlink()
         elif expected_sha256 is not None:
             # A trusted checksum is supplied: verify before reusing the cached file.
@@ -161,7 +154,6 @@ def download(
                 have = tmp.stat().st_size if tmp.exists() else 0
                 if known_total is not None:
                     if have > known_total:
-                        # Partial is larger than the file can be: unsafe to keep.
                         tmp.unlink(missing_ok=True)
                         have = 0
                     elif have == known_total:
@@ -177,7 +169,6 @@ def download(
                 with session.get(url, headers=headers, stream=True,
                                  timeout=(30, 180)) as r:
                     if have and r.status_code == 200:
-                        # Range ignored: restarting is the only safe recovery.
                         tmp.unlink(missing_ok=True)
                         have = 0
                         headers = {}
@@ -356,9 +347,6 @@ def head_size(url: str, session: Optional[requests.Session] = None) -> int:
             session.close()
 
 
-# --------------------------------------------------------------------------- #
-# Seekable HTTP file for h5py
-# --------------------------------------------------------------------------- #
 class HTTPRangeFile(io.RawIOBase):
     """Read-only seekable file backed by HTTP range requests.
 
@@ -390,7 +378,6 @@ class HTTPRangeFile(io.RawIOBase):
         self._n_requests = 0
         self._n_bytes = 0
 
-    # -- info -------------------------------------------------------------
     @property
     def size(self) -> int:
         if self._size is None:
@@ -401,7 +388,6 @@ class HTTPRangeFile(io.RawIOBase):
     def stats(self) -> dict:
         return {"requests": self._n_requests, "bytes": self._n_bytes}
 
-    # -- io.RawIOBase -----------------------------------------------------
     def readable(self) -> bool:  # noqa: D102
         return True
 
@@ -446,7 +432,6 @@ class HTTPRangeFile(io.RawIOBase):
             block = self._get_block(block_idx)
             take = min(self.block_size - block_off, end - pos)
             if len(block) < block_off + take:
-                # Never advance the position as though bytes were read.
                 raise RangeRequestError(
                     f"block {block_idx} has {len(block)} bytes, needed "
                     f"{block_off + take} for offset {pos}"
@@ -465,7 +450,6 @@ class HTTPRangeFile(io.RawIOBase):
                 self._session.close()
         super().close()
 
-    # -- internals --------------------------------------------------------
     def _get_block(self, index: int) -> bytes:
         cached = self._cache.get(index)
         if cached is not None:
@@ -475,24 +459,10 @@ class HTTPRangeFile(io.RawIOBase):
         start = index * self.block_size
         end = min(start + self.block_size, self.size) - 1
         expected = end - start + 1
-        if expected <= 0:
-            # Callers only ask for blocks that start inside the file; an empty
-            # block here means the position was advanced past EOF.
-            raise RangeRequestError(
-                f"block {index} starts at {start}, beyond file size {self.size}"
-            )
         last_exc: Optional[Exception] = None
         for attempt in range(4):
             try:
                 data = self._fetch_range(start, end, expected)
-                if data is None:
-                    # Only _fetch_range may return None, and only when the
-                    # request genuinely starts at or past EOF. That cannot
-                    # happen for a block that read() decided to fetch.
-                    raise RangeRequestError(
-                        f"server reported EOF (416) for bytes={start}-{end} "
-                        f"inside a file of {self.size} bytes"
-                    )
                 if len(data) != expected:
                     raise RangeRequestError(
                         f"block {index}: expected {expected} bytes, got {len(data)}"
@@ -508,7 +478,7 @@ class HTTPRangeFile(io.RawIOBase):
             f"range request {start}-{end} failed after retries: {last_exc}"
         ) from last_exc
 
-    def _fetch_range(self, start: int, end: int, expected: int) -> Optional[bytes]:
+    def _fetch_range(self, start: int, end: int, expected: int) -> bytes:
         """Fetch ``bytes=start-end`` and prove the server honoured it exactly.
 
         A truncated or ignored range must never be accepted: h5py would then
@@ -523,12 +493,9 @@ class HTTPRangeFile(io.RawIOBase):
             timeout=self.timeout,
         )
         if r.status_code == 416:
-            if start >= self.size:
-                # Legitimately past EOF: the caller asked beyond the file.
-                return None
             raise RangeRequestError(
-                f"unexpected HTTP 416 for bytes={start}-{end} inside a file "
-                f"of {self.size} bytes"
+                f"unexpected HTTP 416 for bytes={start}-{end} "
+                f"(file size {self.size})"
             )
         if r.status_code != 206:
             raise RangeRequestError(
@@ -562,9 +529,6 @@ class HTTPRangeFile(io.RawIOBase):
             self._cache.popitem(last=False)
 
 
-# --------------------------------------------------------------------------- #
-# Source manifest
-# --------------------------------------------------------------------------- #
 def write_source_manifest(entries: list[dict], dest: Path) -> None:
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)

@@ -73,7 +73,6 @@ class Config:
     # own processed directory instead of overwriting the full-run outputs.
     run_suffix: str = ""
 
-    # ------------------------------------------------------------------ paths
     @property
     def subject_tag(self) -> str:
         return f"subj{self.subject:02d}"
@@ -119,7 +118,6 @@ class Config:
     def tests_dir(self) -> Path:
         return self.project_root / "tests"
 
-    # --------------------------------------------------------------- metadata
     @property
     def stim_info_csv(self) -> Path:
         return self.metadata_dir / "nsd_stim_info_merged.csv"
@@ -164,7 +162,6 @@ class Config:
     def nsdgeneral_path(self) -> Path:
         return self.roi_dir / "nsdgeneral.nii.gz"
 
-    # --------------------------------------------------------------- outputs
     @property
     def image_metadata_csv(self) -> Path:
         return self.processed_dir / "image_metadata.csv"
@@ -201,7 +198,6 @@ class Config:
     def manifest_json(self) -> Path:
         return self.metadata_dir / "source_manifest.json"
 
-    # ---------------------------------------------------------------- remote
     def betas_url(self, session: int) -> str:
         """Anonymous S3 URL for one session's HDF5 beta file."""
         key = (

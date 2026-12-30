@@ -3,14 +3,14 @@
 Verified conventions (subject to the NSD Data Manual):
 
 * ``nsd_expdesign.mat``
-    - ``subjectim``      (8, 10000) int32, **1-based nsdIds**
-    - ``masterordering`` (1, 30000) int32, **1-based slot indices** into
+    - ``subjectim``      (8, 10000) int32, 1-based nsdIds
+    - ``masterordering`` (1, 30000) int32, 1-based slot indices into
       ``subjectim``; index = 0-based flat trial
-    - ``sharedix``       (1, 1000) int32, **1-based nsdIds** of the shared set
+    - ``sharedix``       (1, 1000) int32, 1-based nsdIds of the shared set
 
 * ``nsd_stim_info_merged.csv``
-    - row index = **0-based** nsdId (the ``nsdId`` column equals the index)
-    - ``subjectN_rep0..2`` = **1-based** flat trial indices, ``0`` = absent
+    - row index = 0-based nsdId (the ``nsdId`` column equals the index)
+    - ``subjectN_rep0..2`` = 1-based flat trial indices, ``0`` = absent
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ def load_stim_info(path: Path) -> pd.DataFrame:
 
 
 def load_id_list(path: Path) -> np.ndarray:
-    """Read a one-column TSV of **1-based** nsdIds."""
+    """Read a one-column TSV of 1-based nsdIds."""
     try:
         values = pd.read_csv(path, header=None, dtype=np.int64).iloc[:, 0].to_numpy()
     except pd.errors.EmptyDataError as exc:

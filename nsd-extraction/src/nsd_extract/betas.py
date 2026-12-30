@@ -2,12 +2,12 @@
 
 Two access paths are implemented:
 
-* **NIfTI streaming** (primary): the beta file for one session is a gzip
+* NIfTI streaming (primary): the beta file for one session is a gzip
   stream, so volumes must be decompressed in order. We download a resumable
   compressed *prefix* just long enough to cover the last needed volume and
   decode only the volumes we asked for. Cost scales with the volume index,
   typically 10-40x less than pulling the whole file.
-* **HDF5 voxel reads** (validation): the companion ``.hdf5`` file stores the
+* HDF5 voxel reads (validation): the companion ``.hdf5`` file stores the
   same numbers chunked per voxel, so individual voxels can be fetched over
   HTTP range requests and compared with the NIfTI-derived values.
 

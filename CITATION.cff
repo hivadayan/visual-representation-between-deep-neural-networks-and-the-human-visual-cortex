@@ -1,0 +1,6 @@
+cff-version: 1.2.0
+message: "If you use this repository, please cite it and the NSD dataset paper (Allen et al., 2022)."
+title: "Visual representation between deep neural networks and the human visual cortex"
+authors:
+  - family-names: hivadayan
+license: MIT

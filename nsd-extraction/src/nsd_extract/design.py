@@ -2,12 +2,12 @@
 
 Verified conventions (see docs/DECISIONS.md):
 
-* ``masterordering[t]`` is a **1-based** image slot for flat trial ``t``.
-* ``subjectim[subject-1, slot-1]`` is the **1-based** NSD image id (nsdId).
+* ``masterordering[t]`` is a 1-based image slot for flat trial ``t``.
+* ``subjectim[subject-1, slot-1]`` is the 1-based NSD image id (nsdId).
 * ``flat_trial // 750 + 1`` is the 1-based session, ``flat_trial % 750`` the
   0-based volume index inside that session's beta file.
-* ``nsd_stim_info_merged.csv`` is indexed by **0-based** nsdId and stores
-  **1-based** flat trial indices (0 = image not shown to that subject).
+* ``nsd_stim_info_merged.csv`` is indexed by 0-based nsdId and stores
+  1-based flat trial indices (0 = image not shown to that subject).
 """
 
 from __future__ import annotations

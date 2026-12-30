@@ -254,7 +254,6 @@ def test_first30_holdout_files_are_written_and_tamper_checked(tmp_path):
     np.testing.assert_array_equal(
         load_id_list(cfg.holdout25_first30_tsv), selected
     )
-    # Repeated calls accept the same deterministic files.
     np.testing.assert_array_equal(
         ensure_first30_holdout_ids(cfg, design, special, shared, old), selected
     )

@@ -1,0 +1,86 @@
+{
+  "n_images": 14,
+  "n_pairs": 91,
+  "n_layers": 13,
+  "brain_matrix": "processed/subj03_holdout14_first30_v1/fmri_v1.npy",
+  "stimulus_source": "https://natural-scenes-dataset.s3.amazonaws.com/nsddata_stimuli/stimuli/nsd/nsd_stimuli.hdf5",
+  "stimulus_cache": "raw/stimuli/nsd",
+  "model": "torchvision.models.vgg16",
+  "weights": "local torchvision VGG16 checkpoint: raw/models/vgg16-397923af.pth",
+  "weights_sha256": "397923af8e79cdbb6a7127f12361acd7a2f83e06b05044ddf496e83de57a5bf0",
+  "preprocessing": "torchvision VGG16_Weights.IMAGENET1K_V1.transforms()",
+  "activation": "post-ReLU convolution stage",
+  "spatial_pooling": "adaptive average pool 7x7",
+  "distance": "1 - Pearson correlation across features per image pair",
+  "comparison": "Spearman rho of RDM upper triangles, diagonal excluded",
+  "v1_noise_ceiling": {
+    "single_repetition_pair_rhos": [
+      0.4589902850772416,
+      0.1327759197324415,
+      -7.963051441312312e-05
+    ],
+    "mean_single_repetition_rho": 0.1972288580984233,
+    "three_repetition_reliability_estimate": 0.4243130267936682,
+    "approximate_model_correlation_ceiling": 0.6513931430355007,
+    "interpretation": "Exploratory Spearman-Brown extrapolation from equal-length single-presentation RDM rank correlations to three averaged repetitions; assumes independent, exchangeable additive noise in RDM ranks. Not a measured or strict maximum model correlation."
+  },
+  "best_layer": {
+    "layer": "conv1_1",
+    "spearman_rho": 0.6099378881987578
+  },
+  "scores": [
+    {
+      "layer": "conv1_1",
+      "spearman_rho": 0.6099378881987578
+    },
+    {
+      "layer": "conv1_2",
+      "spearman_rho": 0.5036311514572385
+    },
+    {
+      "layer": "conv2_1",
+      "spearman_rho": 0.4765886287625418
+    },
+    {
+      "layer": "conv2_2",
+      "spearman_rho": 0.35492912884217237
+    },
+    {
+      "layer": "conv3_1",
+      "spearman_rho": 0.47743271221532096
+    },
+    {
+      "layer": "conv3_2",
+      "spearman_rho": 0.26983596114030894
+    },
+    {
+      "layer": "conv3_3",
+      "spearman_rho": 0.23067367415193504
+    },
+    {
+      "layer": "conv4_1",
+      "spearman_rho": 0.25392578436056695
+    },
+    {
+      "layer": "conv4_2",
+      "spearman_rho": 0.268816690555821
+    },
+    {
+      "layer": "conv4_3",
+      "spearman_rho": 0.28090460264373307
+    },
+    {
+      "layer": "conv5_1",
+      "spearman_rho": 0.22218506131549612
+    },
+    {
+      "layer": "conv5_2",
+      "spearman_rho": 0.20759675107501196
+    },
+    {
+      "layer": "conv5_3",
+      "spearman_rho": 0.09646440516005733
+    }
+  ],
+  "caveat": "One subject/ROI; layer selection and pooling can affect rankings. Image pairs are not independent samples."
+}

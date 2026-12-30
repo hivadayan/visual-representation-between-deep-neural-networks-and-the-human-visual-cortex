@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nsd-extraction"
+version = "0.3.0"
+description = "NSD V1 stimulus-response extraction and RSA"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "scipy>=1.10",
+    "h5py>=3.9",
+    "nibabel>=5.0",
+    "requests>=2.31",
+    "Pillow>=9.0",
+]
+
+[project.optional-dependencies]
+rsa = ["torch", "torchvision"]
+figures = ["matplotlib"]
+dev = ["pytest>=8.0", "ruff"]
+
+[project.scripts]
+nsd-extract = "nsd_extract.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+from importlib.metadata import entry_points
+
 import pytest
 
 from nsd_extract import cli
@@ -28,6 +31,32 @@ def calls(monkeypatch):
 def test_parser_requires_a_command():
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args([])
+
+
+def test_installed_console_script_targets_main():
+    scripts = entry_points(group="console_scripts")
+    entry = next((script for script in scripts if script.name == "nsd-extract"), None)
+    if entry is None:
+        pytest.skip("nsd-extraction is not installed in this Python environment")
+    assert entry.value == "nsd_extract.cli:main"
+    assert entry.load() is cli.main
+
+
+def test_console_script_test_skips_when_not_installed(monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "entry_points", lambda **kwargs: [])
+    with pytest.raises(pytest.skip.Exception, match="not installed"):
+        test_installed_console_script_targets_main()
+
+
+def test_figures_command_forwards_options(tmp_path, monkeypatch):
+    from nsd_extract import figures
+
+    calls = []
+    monkeypatch.setattr(figures, "make_figures", lambda *args, **kwargs: (
+        calls.append((args, kwargs)) or {"figures": []}
+    ))
+    assert cli.main(["figures", str(tmp_path), "--order", "native"]) == 0
+    assert calls == [((tmp_path, None), {"order_mode": "native"})]
 
 
 def test_fetch_command_only_downloads_inputs(calls, capsys):
@@ -75,6 +104,26 @@ def test_holdout_subject_uses_isolated_paths(calls):
     assert cfg.run_tag == "subj02_holdout25_v1"
     assert cfg.roi_dir.name == "subj02"
     assert cfg.atlas_path != type(cfg)(project_root=cfg.project_root).atlas_path
+
+
+def test_rsa_vgg16_controls_flag_is_forwarded(tmp_path, monkeypatch):
+    from nsd_extract import rsa
+
+    monkeypatch.setenv("NSD_DATA_ROOT", str(tmp_path))
+    seen = {}
+
+    def fake(processed_dir, cache_dir, **kwargs):
+        seen["processed_dir"] = processed_dir
+        seen["cache_dir"] = cache_dir
+        seen["kwargs"] = kwargs
+        return {"ok": True}
+
+    monkeypatch.setattr(rsa, "run_vgg16_rsa", fake)
+    assert cli.main(["rsa-vgg16", "--controls"]) == 0
+    assert seen["kwargs"]["controls"] is True
+    assert seen["processed_dir"].name == "subj01_special100_v1"
+    assert seen["cache_dir"].name == "nsd"
+    assert seen["kwargs"]["fetch_only"] is False
 
 
 def test_cross_subject_command_builds_subject_paths(tmp_path, monkeypatch):

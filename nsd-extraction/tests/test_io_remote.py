@@ -112,7 +112,7 @@ def test_416_past_eof_is_an_empty_read(range_server):
     set_payload(b"w" * 3000)
     set_mode("forbidden_416")
     with HTTPRangeFile(url, block_size=1024) as fh:
-        fh.seek(fh.size)          # genuinely past EOF
+        fh.seek(fh.size)          # past EOF
         assert fh.read(64) == b""
         assert fh.readinto(bytearray(4)) == 0
 
@@ -169,9 +169,6 @@ def test_parse_content_range():
         _parse_content_range("bytes 9-5/10")
 
 
-# ---------------------------------------------------------------------------
-# head_size(): learn the size without ever reading the body
-# ---------------------------------------------------------------------------
 class _FakeResponse:
     def __init__(self, status: int, headers: dict[str, str]) -> None:
         self.status_code = status
@@ -251,9 +248,6 @@ def test_head_size_rejects_unknown_and_error_responses():
         ))
 
 
-# ---------------------------------------------------------------------------
-# download(): resumed metadata downloads must be strictly validated
-# ---------------------------------------------------------------------------
 def test_download_resumes_from_valid_partial(range_server, tmp_path):
     payload = bytes(range(256)) * 40  # 10240 bytes
     url, set_payload, _ = range_server
@@ -445,9 +439,6 @@ def test_download_rejects_checksum_mismatch(range_server, tmp_path):
     assert not dest.with_suffix(".bin.part").exists()
 
 
-# ---------------------------------------------------------------------------
-# Existing-file checksum validation: expected_sha256 must be enforced
-# ---------------------------------------------------------------------------
 def test_download_preserves_valid_existing_file_with_checksum(range_server, tmp_path):
     payload = b"correct!"
     url, set_payload, _ = range_server
@@ -490,9 +481,6 @@ def test_download_redownloads_existing_file_with_wrong_size(range_server, tmp_pa
     assert dest.read_bytes() == payload
 
 
-# ---------------------------------------------------------------------------
-# Provenance manifest
-# ---------------------------------------------------------------------------
 def test_write_source_manifest_records_entries_and_base(tmp_path):
     dest = tmp_path / "nested" / "source_manifest.json"
     entries = [{"file": "special100.tsv", "sha256": "abc", "bytes": 12}]

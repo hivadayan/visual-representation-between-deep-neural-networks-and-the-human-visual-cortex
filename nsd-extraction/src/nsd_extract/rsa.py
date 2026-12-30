@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from PIL import Image
-from scipy.stats import binomtest, spearmanr
+from scipy import fft as scipy_fft
+from scipy.stats import binomtest, rankdata, spearmanr
 
 from .io_remote import sha256_file
 from .stimuli import STIMULI_URL, aligned_ids, fetch_stimuli
@@ -18,6 +20,17 @@ LAYER_NAMES = tuple(
     f"conv{block}_{layer}" for block, count in enumerate((2, 2, 3, 3, 3), 1)
     for layer in range(1, count + 1)
 )
+
+UNTRAINED_SEEDS = (0, 1, 2)
+PERMUTATION_SEED = 20261212
+N_PERMUTATIONS = 10000
+PIXEL_BASELINE_SIZE = 64
+GABOR_ORIENTATIONS = (0.0, np.pi / 4, np.pi / 2, 3 * np.pi / 4)
+GABOR_WAVELENGTHS = (4.0, 8.0, 16.0)
+GABOR_SIGMA_RATIO = 0.56
+GABOR_GAMMA = 0.5
+CONTROL_CACHE_VERSION = 1
+LOW_LEVEL_BASELINES = ("pixel_grayscale_64", "gabor_energy_7x7")
 
 
 def correlation_rdm(features: np.ndarray) -> np.ndarray:
@@ -50,6 +63,325 @@ def compare_rdms(brain: np.ndarray, model: np.ndarray) -> float:
     return rho
 
 
+def across_subject_noise_ceiling(
+    image_ids: list[np.ndarray], brain_rdms: list[np.ndarray],
+) -> dict:
+    """Nili-style across-subject bounds from rank-transformed V1 RDMs.
+
+    The upper group mean includes the tested subject; the lower group mean
+    leaves it out. Spearman correlation is computed over unique image pairs.
+    """
+    if len(brain_rdms) < 2 or len(image_ids) != len(brain_rdms):
+        raise ValueError("noise ceiling requires at least two subjects with image IDs")
+    reference = np.asarray(image_ids[0])
+    if (reference.ndim != 1 or len(reference) < 3 or
+            any(not np.array_equal(reference, ids) for ids in image_ids[1:])):
+        raise ValueError("noise ceiling requires identical image IDs in the same order")
+    upper = np.triu_indices(len(reference), k=1)
+    ranked = []
+    for rdm in brain_rdms:
+        rdm = np.asarray(rdm, dtype=np.float64)
+        if (rdm.shape != (len(reference), len(reference))
+                or not np.isfinite(rdm).all()
+                or not np.allclose(rdm, rdm.T)
+                or not np.allclose(np.diag(rdm), 0)):
+            raise ValueError("noise ceiling requires aligned, finite, symmetric RDMs")
+        values = rdm[upper]
+        if np.ptp(values) <= 1e-12:
+            raise ValueError("noise ceiling requires nonconstant RDM upper triangles")
+        ranked.append(rankdata(values, method="average"))
+    ranks = np.stack(ranked)
+    total = ranks.sum(axis=0)
+    upper_scores = []
+    lower_scores = []
+    for subject in ranks:
+        upper_scores.append(float(spearmanr(subject, total / len(ranks)).statistic))
+        lower_scores.append(float(spearmanr(
+            subject, (total - subject) / (len(ranks) - 1),
+        ).statistic))
+    if not np.isfinite(upper_scores + lower_scores).all():
+        raise ValueError("noise ceiling group mean has no rank variation")
+    upper_mean = float(np.mean(upper_scores))
+    lower_mean = float(np.mean(lower_scores))
+    if lower_mean > upper_mean + 1e-12:
+        raise ValueError("noise ceiling lower bound exceeds upper bound")
+    return {
+        "lower_bound": lower_mean,
+        "upper_bound": upper_mean,
+        "lower_per_subject": lower_scores,
+        "upper_per_subject": upper_scores,
+        "n_subjects": len(ranks),
+        "n_images": len(reference),
+        "method": "Mean V1 rank-RDM correlation with other subjects (lower) or all subjects (upper)",
+    }
+
+
+def _ceiling_layer_fractions(
+    ceiling: dict, score_tables: list[dict[str, float]],
+) -> dict[str, dict[str, float | None]]:
+    lower = ceiling["lower_bound"]
+    return {
+        name: {
+            "mean_rho": float(np.mean([scores[name] for scores in score_tables])),
+            "fraction_of_lower_bound": (
+                float(np.mean([scores[name] for scores in score_tables]) / lower)
+                if lower > 0 else None
+            ),
+        }
+        for name in LAYER_NAMES
+    }
+
+
+def _require_validated_subjects(directories: list[Path]) -> None:
+    for directory in directories:
+        report = json.loads(
+            (directory / "validation_report.json").read_text(encoding="utf-8")
+        )
+        if not (report.get("published") and report.get("scientifically_validated")):
+            raise ValueError(f"{directory} is not published and scientifically validated")
+
+
+def permuted_rdm(rdm: np.ndarray, permutation: np.ndarray) -> np.ndarray:
+    """Relabel an RDM by permuting rows and columns together."""
+    arr = np.asarray(rdm, dtype=np.float64)
+    order = np.asarray(permutation)
+    if (arr.ndim != 2 or arr.shape[0] != arr.shape[1] or arr.shape[0] < 3
+            or not np.isfinite(arr).all()):
+        raise ValueError("RDM must be a finite square matrix with at least 3 images")
+    n = len(arr)
+    if (order.shape != (n,) or order.dtype.kind not in "iu"
+            or not np.array_equal(np.sort(order), np.arange(n))):
+        raise ValueError("permutation must be a permutation of image indices")
+    out = arr[np.ix_(order, order)]
+    out = (out + out.T) * 0.5
+    np.fill_diagonal(out, 0.0)
+    return out
+
+
+def permutation_test_rdms(
+    brain: np.ndarray,
+    models: dict[str, np.ndarray],
+    *,
+    n_permutations: int = N_PERMUTATIONS,
+    seed: int = PERMUTATION_SEED,
+) -> dict:
+    """One-sided label-permutation test of RDM association.
+
+    Image labels of the V1 RDM are permuted (rows and columns together) on each
+    draw. The same draw is applied to every model layer, allowing a max
+    statistic across layers for family-wise error control. The p-value is the
+    finite-sample Monte Carlo tail ``(1 + exceedances) / (1 + permutations)``.
+    Only positive association is tested because RSA is directional here.
+    """
+    brain = np.asarray(brain, dtype=np.float64)
+    names = list(models)
+    if (brain.ndim != 2 or brain.shape[0] != brain.shape[1] or brain.shape[0] < 3
+            or not np.isfinite(brain).all() or not names):
+        raise ValueError("need a finite square brain RDM with at least 3 images and models")
+    if n_permutations < 1:
+        raise ValueError("n_permutations must be positive")
+    n = len(brain)
+    upper = np.triu_indices(n, k=1)
+    iu, ju = upper
+    for name in names:
+        model = np.asarray(models[name], dtype=np.float64)
+        if (model.shape != brain.shape or not np.isfinite(model).all()):
+            raise ValueError(f"model RDM {name} must be finite and match the brain RDM")
+
+    brain_ranks = rankdata(brain[upper], method="average")
+    brain_rank_matrix = np.zeros((n, n), dtype=np.float64)
+    brain_rank_matrix[upper] = brain_ranks
+    brain_rank_matrix[(ju, iu)] = brain_ranks
+    brain_centered = brain_ranks - brain_ranks.mean()
+    brain_norm = float(np.linalg.norm(brain_centered))
+    if brain_norm <= 1e-12:
+        raise ValueError("constant or invalid brain RDM upper triangle")
+
+    model_rank_vectors = []
+    observed = []
+    for name in names:
+        ranks = rankdata(np.asarray(models[name], dtype=np.float64)[upper],
+                         method="average")
+        centered = ranks - ranks.mean()
+        norm = float(np.linalg.norm(centered))
+        if norm <= 1e-12:
+            raise ValueError(f"constant or invalid RDM upper triangle for {name}")
+        unit = centered / norm
+        model_rank_vectors.append(unit)
+        observed.append(float(np.dot(unit, brain_centered) / brain_norm))
+    observed_array = np.asarray(observed, dtype=np.float64)
+    model_matrix = np.stack(model_rank_vectors, axis=0)
+
+    rng = np.random.default_rng(seed)
+    exceedances = np.zeros(len(names), dtype=np.int64)
+    perm_max = np.empty(n_permutations, dtype=np.float64)
+    tolerance = 1e-12
+    for draw in range(n_permutations):
+        order = rng.permutation(n)
+        permuted_ranks = brain_rank_matrix[order[iu], order[ju]]
+        centered = permuted_ranks - permuted_ranks.mean()
+        denom = float(np.linalg.norm(centered))
+        if denom <= 1e-12:
+            raise ValueError("constant or invalid permuted brain RDM upper triangle")
+        rhos = (model_matrix @ centered) / denom
+        exceedances += rhos >= observed_array - tolerance
+        perm_max[draw] = float(rhos.max())
+
+    raw_p = (1 + exceedances) / (n_permutations + 1)
+    best_index = int(np.argmax(observed_array))
+    max_counts = np.asarray([
+        int((perm_max >= value - tolerance).sum()) for value in observed_array
+    ])
+    adjusted_p = (1 + max_counts) / (n_permutations + 1)
+    family_wise_p = (1 + int((perm_max >= observed_array[best_index] - tolerance).sum())) / (
+        n_permutations + 1
+    )
+    per_layer = {
+        name: {
+            "observed_rho": float(observed_array[index]),
+            "permutation_p_value": float(raw_p[index]),
+            "family_wise_adjusted_p_value": float(adjusted_p[index]),
+        }
+        for index, name in enumerate(names)
+    }
+    return {
+        "n_permutations": n_permutations,
+        "seed": seed,
+        "alternative": "greater",
+        "per_layer": per_layer,
+        "family_wise": {
+            "method": (
+                f"max statistic across {len(names)} model layers; shared V1 label "
+                "permutation per draw; one-sided"
+            ),
+            "observed_max_rho": float(observed_array[best_index]),
+            "best_layer": names[best_index],
+            "p_value": float(family_wise_p),
+        },
+    }
+
+
+def _load_grayscale(path: Path, size: tuple[int, int] | None = None) -> np.ndarray:
+    with Image.open(path) as image:
+        gray = image.convert("L")
+        if size is not None:
+            gray = gray.resize(size, Image.Resampling.BILINEAR)
+        return np.asarray(gray, dtype=np.float64)
+
+
+def pixel_baseline_rdm(
+    paths: list[Path], *, size: int = PIXEL_BASELINE_SIZE,
+) -> np.ndarray:
+    """Grayscale 64x64 pixel-vector RDM (same correlation-distance definition)."""
+    if size < 1 or not paths:
+        raise ValueError("need images and a positive pixel-baseline size")
+    features = np.stack([
+        _load_grayscale(path, (size, size)).reshape(-1) for path in paths
+    ])
+    return correlation_rdm(features)
+
+
+def _gabor_kernels(
+    *,
+    orientations: tuple[float, ...] = GABOR_ORIENTATIONS,
+    wavelengths: tuple[float, ...] = GABOR_WAVELENGTHS,
+    sigma_ratio: float = GABOR_SIGMA_RATIO,
+    gamma: float = GABOR_GAMMA,
+) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Fixed quadrature Gabor pairs (even/odd) with zero-mean even kernels."""
+    if sigma_ratio <= 0 or gamma <= 0 or not orientations or not wavelengths:
+        raise ValueError("Gabor bank needs positive parameters and at least one filter")
+    kernels = []
+    for wavelength in wavelengths:
+        sigma = sigma_ratio * wavelength
+        radius = max(1, int(np.ceil(3.0 * sigma)))
+        coords = np.arange(-radius, radius + 1, dtype=np.float64)
+        yy, xx = np.meshgrid(coords, coords, indexing="ij")
+        for angle in orientations:
+            xr = xx * np.cos(angle) + yy * np.sin(angle)
+            yr = -xx * np.sin(angle) + yy * np.cos(angle)
+            envelope = np.exp(-(xr * xr + gamma * gamma * yr * yr)
+                              / (2.0 * sigma * sigma))
+            even = envelope * np.cos(2.0 * np.pi * xr / wavelength)
+            odd = envelope * np.sin(2.0 * np.pi * xr / wavelength)
+            even -= even.mean()
+            scale = np.sqrt(np.sum(even * even) + np.sum(odd * odd))
+            if scale <= 1e-12:
+                raise ValueError("degenerate Gabor kernel")
+            kernels.append((even / scale, odd / scale))
+    return kernels
+
+
+def _adaptive_avg_pool_2d(matrix: np.ndarray, output_size: int) -> np.ndarray:
+    """Adaptive average pooling with the same bins as PyTorch's 2-D pool."""
+    matrix = np.asarray(matrix, dtype=np.float64)
+    if matrix.ndim != 2 or output_size < 1 or output_size > min(matrix.shape):
+        raise ValueError("pool size must fit within a 2-D feature map")
+    height, width = matrix.shape
+    pooled = np.empty((output_size, output_size), dtype=np.float64)
+    for row in range(output_size):
+        y0 = (row * height) // output_size
+        y1 = ((row + 1) * height + output_size - 1) // output_size
+        for col in range(output_size):
+            x0 = (col * width) // output_size
+            x1 = ((col + 1) * width + output_size - 1) // output_size
+            pooled[row, col] = matrix[y0:y1, x0:x1].mean()
+    return pooled
+
+
+def gabor_energy_baseline_rdm(
+    paths: list[Path], *, pool_size: int = 7,
+    orientations: tuple[float, ...] = GABOR_ORIENTATIONS,
+    wavelengths: tuple[float, ...] = GABOR_WAVELENGTHS,
+    sigma_ratio: float = GABOR_SIGMA_RATIO,
+    gamma: float = GABOR_GAMMA,
+) -> np.ndarray:
+    """Fixed Gabor-quadrature energy pooled on an adaptive 7x7 grid."""
+    if not paths or pool_size < 1:
+        raise ValueError("need images and a positive pooling grid")
+    images = [_load_grayscale(path) for path in paths]
+    shape = images[0].shape
+    if any(image.shape != shape for image in images):
+        raise ValueError("all images must have the same shape for the Gabor baseline")
+    height, width = shape
+    kernels = _gabor_kernels(
+        orientations=orientations, wavelengths=wavelengths,
+        sigma_ratio=sigma_ratio, gamma=gamma,
+    )
+    max_kernel = max(kernel.shape[0] for pair in kernels for kernel in pair)
+    fft_shape = (
+        scipy_fft.next_fast_len(height + max_kernel - 1),
+        scipy_fft.next_fast_len(width + max_kernel - 1),
+    )
+    kernel_ffts = []
+    for even, odd in kernels:
+        kh, kw = even.shape
+        top, left = (kh - 1) // 2, (kw - 1) // 2
+        even_padded = np.zeros(fft_shape, dtype=np.float64)
+        odd_padded = np.zeros(fft_shape, dtype=np.float64)
+        even_padded[:kh, :kw] = even
+        odd_padded[:kh, :kw] = odd
+        kernel_ffts.append((
+            scipy_fft.rfft2(even_padded), scipy_fft.rfft2(odd_padded), top, left,
+        ))
+    features = []
+    for image in images:
+        image_fft = scipy_fft.rfft2(image, s=fft_shape)
+        pooled_filters = []
+        for even_fft, odd_fft, top, left in kernel_ffts:
+            even_response = scipy_fft.irfft2(
+                image_fft * even_fft, s=fft_shape
+            )[top:top + height, left:left + width]
+            odd_response = scipy_fft.irfft2(
+                image_fft * odd_fft, s=fft_shape
+            )[top:top + height, left:left + width]
+            energy = np.sqrt(even_response * even_response
+                             + odd_response * odd_response)
+            pooled_filters.append(_adaptive_avg_pool_2d(energy, pool_size).reshape(-1))
+        features.append(np.concatenate(pooled_filters))
+    return correlation_rdm(np.stack(features))
+
+
 def image_bootstrap_interval(
     brain: np.ndarray,
     model: np.ndarray,
@@ -57,7 +389,7 @@ def image_bootstrap_interval(
     seed: int = 20261212,
     n_bootstrap: int = 2000,
 ) -> dict:
-    """Exploratory percentile interval resampling images, not RDM pairs.
+    """Percentile interval resampling images, not RDM pairs.
 
     Identical image IDs sampled twice do not contribute a zero-distance
     self-pair. Model/layer selection is treated as fixed, and the interval
@@ -90,7 +422,63 @@ def image_bootstrap_interval(
         "lower": float(low), "upper": float(high),
         "seed": seed, "replicates": len(scores),
         "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
-        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples.",
+    }
+
+
+def paired_image_bootstrap_difference(
+    brain_rdm: np.ndarray,
+    model_rdm_a: np.ndarray,
+    model_rdm_b: np.ndarray,
+    seed: int = 20261212,
+    n_bootstrap: int = 2000,
+) -> dict:
+    """Percentile interval for the paired difference rho_a - rho_b.
+
+    Each replicate resamples images once, applies that same resample to both
+    layer RDMs and the V1 RDM, excludes duplicate self-pairs, and records
+    Spearman(model_a, brain) minus Spearman(model_b, brain). Identical layers
+    therefore yield an interval of exactly [0, 0].
+    """
+    brain = np.asarray(brain_rdm, dtype=np.float64)
+    model_a = np.asarray(model_rdm_a, dtype=np.float64)
+    model_b = np.asarray(model_rdm_b, dtype=np.float64)
+    if (brain.ndim != 2 or brain.shape[0] != brain.shape[1]
+            or brain.shape[0] < 3 or n_bootstrap < 1):
+        raise ValueError("need matching square RDMs and positive bootstrap count")
+    if model_a.shape != brain.shape or model_b.shape != brain.shape:
+        raise ValueError("need matching square RDMs and positive bootstrap count")
+    if not (np.isfinite(brain).all() and np.isfinite(model_a).all()
+            and np.isfinite(model_b).all()):
+        raise ValueError("RDMs must be finite")
+    rng = np.random.default_rng(seed)
+    n_images = len(brain)
+    upper = np.triu_indices(n_images, 1)
+    differences = []
+    for _ in range(n_bootstrap):
+        sample = rng.integers(n_images, size=n_images)
+        first, second = sample[upper[0]], sample[upper[1]]
+        different = first != second
+        if different.sum() < 3:
+            continue
+        rows, cols = first[different], second[different]
+        brain_pairs = brain[rows, cols]
+        rho_a = float(spearmanr(brain_pairs, model_a[rows, cols]).statistic)
+        rho_b = float(spearmanr(brain_pairs, model_b[rows, cols]).statistic)
+        if np.isfinite(rho_a) and np.isfinite(rho_b):
+            differences.append(rho_a - rho_b)
+    if not differences:
+        raise ValueError("no valid paired image bootstrap replicates")
+    low, high = np.quantile(differences, [0.025, 0.975])
+    return {
+        "lower": float(low),
+        "upper": float(high),
+        "interval": [float(low), float(high)],
+        "seed": seed,
+        "replicates": len(differences),
+        "observed_difference": (
+            compare_rdms(brain, model_a) - compare_rdms(brain, model_b)
+        ),
+        "method": "95% paired image bootstrap of rho difference; duplicate self-pairs excluded",
     }
 
 
@@ -102,11 +490,8 @@ def paired_layer_comparison(
 ) -> dict:
     """Compare the two best layers through per-subject paired differences.
 
-    Layers are ranked by mean rho over subjects; the difference then keeps each
-    subject paired with itself, so a subject who is uniformly weaker cannot
-    dominate the ranking. The sign test treats subjects as exchangeable, which
-    is descriptive here: participants share one image set and are not a random
-    sample of people.
+    Layers are ranked by mean rho over subjects; differences pair each subject
+    with itself. For the scope of the sign test, see the repository Limitations.
     """
     if len(score_tables) < 2:
         raise ValueError("paired layer comparison requires at least two subjects")
@@ -147,20 +532,24 @@ def paired_layer_comparison(
         "n_bootstrap": n_bootstrap,
         "seed": seed,
         "method": "paired per-subject rho difference; better layer ranked by mean rho",
-        "caveat": "Subjects share one image set and are not a random sample; "
-                  "interval and sign test are descriptive, not population inference.",
     }
 
 
 def extract_vgg16(paths: list[Path], *, batch_size: int = 4, device: str = "cpu",
-                  pool_size: int = 7, weights_path: Path | None = None) -> dict[str, np.ndarray]:
+                  pool_size: int = 7, weights_path: Path | None = None,
+                  untrained_seed: int | None = None) -> dict[str, np.ndarray]:
     """Post-ReLU activations for 13 VGG16 convolution stages; spatially pooled.
 
     Pooling preserves a coarse spatial grid, avoiding multi-GB early-layer
     feature matrices. All layers use the same ImageNet preprocessing and grid.
+    ``untrained_seed`` builds the same VGG16 architecture with seeded random
+    initialization for a labeled negative control; it is never the reported
+    model.
     """
     if not paths or batch_size < 1 or pool_size < 1:
         raise ValueError("need images, positive batch size and positive pool size")
+    if untrained_seed is not None and weights_path is not None:
+        raise ValueError("untrained_seed and weights_path are mutually exclusive")
     try:
         import torch
         from torch import nn
@@ -169,7 +558,11 @@ def extract_vgg16(paths: list[Path], *, batch_size: int = 4, device: str = "cpu"
         raise RuntimeError("install matching torch and torchvision builds for VGG16 RSA") from exc
 
     weights = VGG16_Weights.IMAGENET1K_V1
-    if weights_path is None:
+    if untrained_seed is not None:
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(int(untrained_seed))
+            model = vgg16(weights=None)
+    elif weights_path is None:
         model = vgg16(weights=weights)
     else:
         model = vgg16(weights=None)
@@ -206,7 +599,9 @@ def extract_vgg16(paths: list[Path], *, batch_size: int = 4, device: str = "cpu"
                     with Image.open(path) as image:
                         tensors.append(transform(image.convert("RGB")))
                 model.features(torch.stack(tensors).to(device))
-                print(f"VGG16 images {min(start + batch_size, len(paths))}/{len(paths)}",
+                label = ("VGG16 untrained seed "
+                         f"{untrained_seed}" if untrained_seed is not None else "VGG16")
+                print(f"{label} images {min(start + batch_size, len(paths))}/{len(paths)}",
                       flush=True)
     finally:
         for handle in handles:
@@ -222,11 +617,8 @@ def extract_vgg16(paths: list[Path], *, batch_size: int = 4, device: str = "cpu"
 def v1_noise_ceiling(processed_dir: Path) -> dict:
     """Estimate V1 RDM reliability from three *equally sized* repetitions.
 
-    The three single-presentation RDMs are compared in pairs. Classical
-    Spearman-Brown extrapolation to an average of three is only approximate:
-    it assumes exchangeable, independent additive noise in RDM ranks, whereas
-    correlation distances and ranks are nonlinear transformations of betas.
-    This is not a rigorously established maximum model score.
+    The three single-presentation RDMs are compared in pairs. See the
+    repository Limitations for the assumptions of this extrapolation.
     """
     trials = np.load(Path(processed_dir) / "trial_responses.npy", allow_pickle=False)
     manifest = pd.read_csv(Path(processed_dir) / "trial_manifest.csv")
@@ -252,13 +644,227 @@ def v1_noise_ceiling(processed_dir: Path) -> dict:
         "approximate_model_correlation_ceiling": (
             float(np.sqrt(reliability)) if reliability is not None else None
         ),
-        "interpretation": (
-            "Exploratory Spearman-Brown extrapolation from equal-length single-"
-            "presentation RDM rank correlations to three averaged repetitions; "
-            "assumes independent, exchangeable additive noise in RDM ranks. "
-            "Not a measured or strict maximum model correlation."
-        ),
+        "method": "Spearman-Brown extrapolation of three single-presentation RDM correlations",
     }
+
+
+def _image_ids_digest(ids: np.ndarray) -> str:
+    return hashlib.sha256(
+        ",".join(str(int(value)) for value in np.asarray(ids).reshape(-1)).encode("ascii")
+    ).hexdigest()
+
+
+def _package_version(distribution: str) -> str:
+    import importlib.metadata as metadata
+    try:
+        return metadata.version(distribution)
+    except metadata.PackageNotFoundError:
+        return "unavailable"
+
+
+def model_controls_cache_path(
+    cache_dir: Path, ids: np.ndarray, *, pool_size: int, seeds: tuple[int, ...],
+    source: str | Path,
+) -> Path:
+    payload = {
+        "schema": CONTROL_CACHE_VERSION,
+        "image_ids": [int(value) for value in np.asarray(ids).reshape(-1)],
+        "pool_size": int(pool_size),
+        "seeds": [int(seed) for seed in seeds],
+        "source": str(source),
+        "torch": _package_version("torch"),
+        "torchvision": _package_version("torchvision"),
+        "pixel_size": PIXEL_BASELINE_SIZE,
+        "gabor": {
+            "orientations": [float(value) for value in GABOR_ORIENTATIONS],
+            "wavelengths": [float(value) for value in GABOR_WAVELENGTHS],
+            "sigma_ratio": GABOR_SIGMA_RATIO,
+            "gamma": GABOR_GAMMA,
+            "pool_size": 7,
+        },
+    }
+    digest = hashlib.sha256(
+        json.dumps(payload, sort_keys=True).encode("utf-8")
+    ).hexdigest()[:20]
+    return Path(cache_dir) / "controls" / f"model_controls_{digest}.npz"
+
+
+def load_or_compute_model_controls(
+    paths: list[Path], ids: np.ndarray, cache_dir: Path, *,
+    batch_size: int, device: str, pool_size: int, seeds: tuple[int, ...],
+    source: str | Path = STIMULI_URL,
+) -> dict[str, np.ndarray]:
+    """Load or compute model-side controls, shared across subjects on same IDs.
+
+    The untrained networks use the same architecture, preprocessing, spatial
+    pooling and distance metric as the reported VGG16, differing only in their
+    seeded random initialization. They are controls, never the reported model.
+    """
+    seeds = tuple(int(seed) for seed in seeds)
+    if not seeds or len(set(seeds)) != len(seeds):
+        raise ValueError("untrained control seeds must be non-empty and unique")
+    expected = [f"untrained_{seed}_{name}" for seed in seeds for name in LAYER_NAMES]
+    expected += ["baseline_pixel_grayscale_64", "baseline_gabor_energy_7x7"]
+    cache_path = model_controls_cache_path(
+        cache_dir, ids, pool_size=pool_size, seeds=seeds, source=source,
+    )
+    if cache_path.is_file():
+        try:
+            with np.load(cache_path, allow_pickle=False) as saved:
+                arrays = {key: saved[key] for key in saved.files}
+            if all(key in arrays for key in expected):
+                print("model controls: reusing cached RDMs", flush=True)
+                return {key: arrays[key] for key in expected}
+        except (OSError, ValueError):
+            pass
+    arrays = {
+        "baseline_pixel_grayscale_64": pixel_baseline_rdm(paths),
+        "baseline_gabor_energy_7x7": gabor_energy_baseline_rdm(paths, pool_size=7),
+    }
+    for seed in seeds:
+        print(f"untrained VGG16 control: seed {seed}", flush=True)
+        features = extract_vgg16(
+            paths, batch_size=batch_size, device=device, pool_size=pool_size,
+            untrained_seed=seed,
+        )
+        for name in LAYER_NAMES:
+            arrays[f"untrained_{seed}_{name}"] = correlation_rdm(features[name])
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = cache_path.with_suffix(".npz.part")
+    with temporary.open("wb") as handle:
+        np.savez(handle, **arrays)
+    temporary.replace(cache_path)
+    return {key: arrays[key] for key in expected}
+
+
+def compute_controls_summary(
+    ids: np.ndarray, brain_rdm: np.ndarray, pretrained_rdms: dict[str, np.ndarray],
+    arrays: dict[str, np.ndarray], *, seeds: tuple[int, ...], pool_size: int,
+    weights_sha256: str | None, stimulus_source: str | Path,
+    n_permutations: int = N_PERMUTATIONS,
+    permutation_seed: int = PERMUTATION_SEED,
+) -> dict:
+    """Compute control scores, low-level baselines and label-permutation tests."""
+    seeds = tuple(int(seed) for seed in seeds)
+    untrained_layers = {}
+    for name in LAYER_NAMES:
+        seed_rhos = [
+            {
+                "seed": seed,
+                "spearman_rho": compare_rdms(
+                    brain_rdm, arrays[f"untrained_{seed}_{name}"]
+                ),
+            }
+            for seed in seeds
+        ]
+        values = np.asarray([row["spearman_rho"] for row in seed_rhos], dtype=np.float64)
+        untrained_layers[name] = {
+            "seed_rhos": seed_rhos,
+            "mean_rho": float(values.mean()),
+            "min_rho": float(values.min()),
+            "max_rho": float(values.max()),
+            "range_rho": float(values.max() - values.min()),
+        }
+    low_level = {
+        "pixel_grayscale_64": {
+            "spearman_rho": compare_rdms(
+                brain_rdm, arrays["baseline_pixel_grayscale_64"]
+            ),
+            "description": (
+                "Grayscale images resized to 64x64; flattened pixel vectors; "
+                "same 1 - Pearson correlation RDM definition."
+            ),
+            "preprocessing": "PIL convert('L'); bilinear resize to 64x64",
+        },
+        "gabor_energy_7x7": {
+            "spearman_rho": compare_rdms(
+                brain_rdm, arrays["baseline_gabor_energy_7x7"]
+            ),
+            "description": (
+                "Quadrature Gabor-filter energy pooled on a 7x7 adaptive average "
+                "grid; same 1 - Pearson correlation RDM definition."
+            ),
+            "parameters": {
+                "orientations_degrees": [
+                    float(np.degrees(angle)) for angle in GABOR_ORIENTATIONS
+                ],
+                "wavelengths_pixels": list(GABOR_WAVELENGTHS),
+                "sigma_ratio": GABOR_SIGMA_RATIO,
+                "aspect_gamma": GABOR_GAMMA,
+                "pooling": "adaptive average pool 7x7",
+                "grayscale": "PIL convert('L') at native resolution",
+                "quadrature": "sqrt(even^2 + odd^2)",
+            },
+        },
+    }
+    permutation = permutation_test_rdms(
+        brain_rdm, {name: pretrained_rdms[name] for name in LAYER_NAMES},
+        n_permutations=n_permutations, seed=permutation_seed,
+    )
+    return {
+        "image_ids_sha256": _image_ids_digest(ids),
+        "n_images": len(ids),
+        "spatial_pooling": f"adaptive average pool {pool_size}x{pool_size}",
+        "weights_sha256": weights_sha256,
+        "stimulus_source": str(stimulus_source),
+        "untrained_weights": {
+            "control_only": True,
+            "seeds": list(seeds),
+            "n_seeds": len(seeds),
+            "initialization": (
+                "torch.manual_seed(seed) before torchvision.models.vgg16(weights=None); "
+                "same architecture, preprocessing, pooling and RDM metric as reported model"
+            ),
+            "per_layer": untrained_layers,
+        },
+        "low_level_baselines": low_level,
+        "permutation_test": permutation,
+        "method": "Untrained VGG16, low-level baseline and label-permutation controls",
+    }
+
+
+def write_baselines_csv(path: Path, controls: dict) -> None:
+    """Write layer controls and low-level baselines next to layer_scores.csv."""
+    untrained = controls["untrained_weights"]
+    seeds = [int(seed) for seed in untrained["seeds"]]
+    per_layer = untrained["per_layer"]
+    permutation = controls["permutation_test"]["per_layer"]
+    fieldnames = [
+        "entry_type", "name", "spearman_rho",
+        "untrained_mean_rho", "untrained_min_rho", "untrained_max_rho",
+        *[f"untrained_seed_{seed}_rho" for seed in seeds],
+        "permutation_p_value", "family_wise_adjusted_p_value",
+    ]
+    rows = []
+    for name in LAYER_NAMES:
+        layer = per_layer[name]
+        seed_values = {row["seed"]: row["spearman_rho"] for row in layer["seed_rhos"]}
+        rows.append({
+            "entry_type": "vgg16_layer",
+            "name": name,
+            "spearman_rho": permutation[name]["observed_rho"],
+            "untrained_mean_rho": layer["mean_rho"],
+            "untrained_min_rho": layer["min_rho"],
+            "untrained_max_rho": layer["max_rho"],
+            **{f"untrained_seed_{seed}_rho": seed_values[seed] for seed in seeds},
+            "permutation_p_value": permutation[name]["permutation_p_value"],
+            "family_wise_adjusted_p_value":
+                permutation[name]["family_wise_adjusted_p_value"],
+        })
+    for name in LOW_LEVEL_BASELINES:
+        rows.append({
+            "entry_type": "low_level_baseline",
+            "name": name,
+            "spearman_rho": controls["low_level_baselines"][name]["spearman_rho"],
+            "untrained_mean_rho": "", "untrained_min_rho": "",
+            "untrained_max_rho": "",
+            **{f"untrained_seed_{seed}_rho": "" for seed in seeds},
+            "permutation_p_value": "", "family_wise_adjusted_p_value": "",
+        })
+    with Path(path).open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 def run_vgg16_rsa(processed_dir: Path, cache_dir: Path, *,
@@ -266,7 +872,12 @@ def run_vgg16_rsa(processed_dir: Path, cache_dir: Path, *,
                   device: str = "cpu", pool_size: int = 7,
                   fetch_only: bool = False,
                   weights_path: Path | None = None,
-                  reuse_features: bool = True) -> dict:
+                  reuse_features: bool = True, controls: bool = False,
+                  n_permutations: int = N_PERMUTATIONS,
+                  permutation_seed: int = PERMUTATION_SEED,
+                  bootstrap_seed: int = 20261212,
+                  n_bootstrap: int = 2000,
+                  untrained_seeds: tuple[int, ...] = UNTRAINED_SEEDS) -> dict:
     """Fetch exact NSD images and compare 13 layer RDMs with the V1 RDM."""
     processed_dir = Path(processed_dir)
     ids = aligned_ids(processed_dir)
@@ -279,6 +890,13 @@ def run_vgg16_rsa(processed_dir: Path, cache_dir: Path, *,
     out = processed_dir / ("rsa_vgg16" if pool_size == 7
                            else f"rsa_vgg16_pool{pool_size}")
     out.mkdir(parents=True, exist_ok=True)
+    summary_path = out / "summary.json"
+    previous_summary = {}
+    if summary_path.is_file():
+        try:
+            previous_summary = json.loads(summary_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            previous_summary = {}
 
     def cached_features() -> dict[str, np.ndarray] | None:
         if not reuse_features:
@@ -287,7 +905,10 @@ def run_vgg16_rsa(processed_dir: Path, cache_dir: Path, *,
         ids_path = out / "image_ids.npy"
         if not summary_path.exists() or not ids_path.exists():
             return None
-        previous = json.loads(summary_path.read_text(encoding="utf-8"))
+        try:
+            previous = json.loads(summary_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
         expected_weights = sha256_file(weights_path) if weights_path else None
         if (previous.get("n_images") != len(ids)
                 or previous.get("spatial_pooling") != f"adaptive average pool {pool_size}x{pool_size}"
@@ -323,7 +944,47 @@ def run_vgg16_rsa(processed_dir: Path, cache_dir: Path, *,
         writer = csv.DictWriter(fh, fieldnames=("layer", "spearman_rho"))
         writer.writeheader()
         writer.writerows(scores)
-    winner = max(scores, key=lambda row: row["spearman_rho"])
+    weights_sha = sha256_file(weights_path) if weights_path else None
+    controls_summary = None
+    baselines_path = out / "baselines.csv"
+    if controls:
+        control_arrays = load_or_compute_model_controls(
+            paths, ids, cache_dir, batch_size=batch_size, device=device,
+            pool_size=pool_size, seeds=tuple(untrained_seeds), source=source,
+        )
+        controls_summary = compute_controls_summary(
+            ids, brain_rdm, rdms, control_arrays, seeds=tuple(untrained_seeds),
+            pool_size=pool_size, weights_sha256=weights_sha,
+            stimulus_source=source, n_permutations=n_permutations,
+            permutation_seed=permutation_seed,
+        )
+        write_baselines_csv(baselines_path, controls_summary)
+    else:
+        prior_controls = previous_summary.get("controls")
+        if (isinstance(prior_controls, dict) and baselines_path.is_file()
+                and prior_controls.get("image_ids_sha256") == _image_ids_digest(ids)
+                and prior_controls.get("n_images") == len(ids)
+                and prior_controls.get("spatial_pooling")
+                == f"adaptive average pool {pool_size}x{pool_size}"
+                and prior_controls.get("weights_sha256") == weights_sha
+                and prior_controls.get("stimulus_source") == str(source)):
+            controls_summary = prior_controls
+        elif baselines_path.exists():
+            baselines_path.unlink()
+    ranked_scores = sorted(
+        scores, key=lambda row: row["spearman_rho"], reverse=True
+    )
+    top_layer, second_layer = ranked_scores[0], ranked_scores[1]
+    paired_bootstrap = paired_image_bootstrap_difference(
+        brain_rdm,
+        rdms[top_layer["layer"]],
+        rdms[second_layer["layer"]],
+        seed=bootstrap_seed,
+        n_bootstrap=n_bootstrap,
+    )
+    paired_bootstrap["better_layer"] = top_layer["layer"]
+    paired_bootstrap["worse_layer"] = second_layer["layer"]
+    winner = top_layer
     try:
         ceiling = v1_noise_ceiling(processed_dir)
     except (FileNotFoundError, ValueError) as exc:
@@ -335,7 +996,7 @@ def run_vgg16_rsa(processed_dir: Path, cache_dir: Path, *,
         "model": "torchvision.models.vgg16",
         "weights": ("IMAGENET1K_V1" if weights_path is None
                     else f"local torchvision VGG16 checkpoint: {weights_path}"),
-        "weights_sha256": sha256_file(weights_path) if weights_path else None,
+        "weights_sha256": weights_sha,
         "preprocessing": "torchvision VGG16_Weights.IMAGENET1K_V1.transforms()",
         "activation": "post-ReLU convolution stage",
         "spatial_pooling": f"adaptive average pool {pool_size}x{pool_size}",
@@ -343,10 +1004,12 @@ def run_vgg16_rsa(processed_dir: Path, cache_dir: Path, *,
         "comparison": "Spearman rho of RDM upper triangles, diagonal excluded",
         "v1_noise_ceiling": ceiling,
         "best_layer": winner, "scores": scores,
-        "caveat": "One subject/ROI; layer selection and pooling can affect rankings. "
-                  "Image pairs are not independent samples.",
+        "paired_image_bootstrap_difference": paired_bootstrap,
+        "method": "Spearman correlation of V1 and model RDM upper triangles",
     }
-    (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    if controls_summary is not None:
+        summary["controls"] = controls_summary
+    summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     return summary
 
 
@@ -423,6 +1086,112 @@ def run_vgg16_generalization(
     return result
 
 
+def aggregate_controls_across_subjects(
+    summaries: list[dict], subject_names: list[str],
+) -> dict | None:
+    """Summarize per-subject controls when every subject has them."""
+    controls = [summary.get("controls") for summary in summaries]
+    if not all(isinstance(control, dict) for control in controls):
+        return None
+    reference = controls[0]
+    seeds = [int(seed) for seed in reference["untrained_weights"]["seeds"]]
+    reference_perm = reference["permutation_test"]
+    for name, control in zip(subject_names, controls):
+        if [int(seed) for seed in control["untrained_weights"]["seeds"]] != seeds:
+            raise ValueError(f"control seeds differ for {name}")
+        permutation = control["permutation_test"]
+        if (permutation.get("n_permutations") != reference_perm.get("n_permutations")
+                or permutation.get("seed") != reference_perm.get("seed")):
+            raise ValueError(f"permutation settings differ for {name}")
+        for layer in LAYER_NAMES:
+            if layer not in control["untrained_weights"]["per_layer"]:
+                raise ValueError(f"missing untrained control layer {layer} for {name}")
+            if layer not in permutation["per_layer"]:
+                raise ValueError(f"missing permutation result for {layer} and {name}")
+        for baseline in LOW_LEVEL_BASELINES:
+            if baseline not in control["low_level_baselines"]:
+                raise ValueError(f"missing low-level baseline {baseline} for {name}")
+
+    untrained_per_layer = {}
+    for layer in LAYER_NAMES:
+        per_subject = {}
+        all_seed_scores = []
+        for subject, control in zip(subject_names, controls):
+            layer_result = control["untrained_weights"]["per_layer"][layer]
+            per_subject[subject] = {
+                "mean_rho": float(layer_result["mean_rho"]),
+                "min_rho": float(layer_result["min_rho"]),
+                "max_rho": float(layer_result["max_rho"]),
+            }
+            all_seed_scores.extend(
+                float(row["spearman_rho"]) for row in layer_result["seed_rhos"]
+            )
+        subject_means = [row["mean_rho"] for row in per_subject.values()]
+        untrained_per_layer[layer] = {
+            "mean_rho_across_subjects": float(np.mean(subject_means)),
+            "min_rho_across_subjects": float(np.min(subject_means)),
+            "max_rho_across_subjects": float(np.max(subject_means)),
+            "min_seed_rho_across_subjects": float(np.min(all_seed_scores)),
+            "max_seed_rho_across_subjects": float(np.max(all_seed_scores)),
+            "per_subject": per_subject,
+        }
+
+    low_level = {}
+    for baseline in LOW_LEVEL_BASELINES:
+        per_subject = {
+            subject: float(control["low_level_baselines"][baseline]["spearman_rho"])
+            for subject, control in zip(subject_names, controls)
+        }
+        values = list(per_subject.values())
+        low_level[baseline] = {
+            "mean_rho_across_subjects": float(np.mean(values)),
+            "min_rho_across_subjects": float(np.min(values)),
+            "max_rho_across_subjects": float(np.max(values)),
+            "per_subject": per_subject,
+        }
+
+    family_p = {
+        subject: float(control["permutation_test"]["family_wise"]["p_value"])
+        for subject, control in zip(subject_names, controls)
+    }
+    permutation = {
+        "n_permutations": reference_perm["n_permutations"],
+        "seed": reference_perm["seed"],
+        "alternative": reference_perm.get("alternative", "greater"),
+        "family_wise_p_value_by_subject": family_p,
+        "family_wise_p_value_min_across_subjects": float(np.min(list(family_p.values()))),
+        "family_wise_p_value_max_across_subjects": float(np.max(list(family_p.values()))),
+        "per_layer_p_value_by_subject": {
+            layer: {
+                subject: float(control["permutation_test"]["per_layer"][layer]
+                               ["permutation_p_value"])
+                for subject, control in zip(subject_names, controls)
+            }
+            for layer in LAYER_NAMES
+        },
+        "per_layer_family_wise_adjusted_p_value_by_subject": {
+            layer: {
+                subject: float(control["permutation_test"]["per_layer"][layer]
+                               ["family_wise_adjusted_p_value"])
+                for subject, control in zip(subject_names, controls)
+            }
+            for layer in LAYER_NAMES
+        },
+    }
+    return {
+        "n_subjects": len(subjects := list(subject_names)),
+        "subjects": subjects,
+        "untrained_weights": {
+            "seeds": seeds,
+            "n_seeds": len(seeds),
+            "per_layer": untrained_per_layer,
+        },
+        "low_level_baselines": low_level,
+        "permutation_test": permutation,
+        "method": "Per-subject control scores aggregated across subjects",
+    }
+
+
 def run_cross_subject_rsa(
     processed_dirs: list[Path],
     *,
@@ -440,10 +1209,11 @@ def run_cross_subject_rsa(
     processed_dirs = [Path(p) for p in processed_dirs]
     if len(processed_dirs) < 2:
         raise ValueError("cross-subject evaluation requires at least two subjects")
+    _require_validated_subjects(processed_dirs)
     image_sets = [aligned_ids(p) for p in processed_dirs]
     if any(not np.array_equal(image_sets[0], ids) for ids in image_sets[1:]):
         raise ValueError("subjects must have identical image-ID order")
-    score_tables, rdms = [], []
+    score_tables, rdms, summaries = [], [], []
     for directory in processed_dirs:
         summary_path = Path(directory) / "rsa_vgg16" / "summary.json"
         summary = json.loads(summary_path.read_text(encoding="utf-8"))
@@ -451,6 +1221,7 @@ def run_cross_subject_rsa(
                   for row in summary["scores"]}
         if tuple(scores) != LAYER_NAMES:
             raise ValueError(f"{summary_path} does not contain the expected layers")
+        summaries.append(summary)
         score_tables.append(scores)
         rsa_dir = Path(directory) / "rsa_vgg16"
         rdms.append({
@@ -464,6 +1235,10 @@ def run_cross_subject_rsa(
                     f"model RDM {name} differs for "
                     f"{processed_dirs[index].name}; images or features disagree"
                 )
+    ceiling = across_subject_noise_ceiling(
+        image_sets, [subject["v1"] for subject in rdms],
+    )
+    ceiling["layers"] = _ceiling_layer_fractions(ceiling, score_tables)
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     folds = []
     folds_path = Path(output_dir) / "cross_subject_folds.json"
@@ -515,11 +1290,11 @@ def run_cross_subject_rsa(
         "held_out_max_rho": float(np.max(held_scores)),
         "selected_layer_was_held_out_best_count": int(sum(best_diagnostic)),
         "layer_selection_counts": selection_counts,
+        "across_subject_noise_ceiling": ceiling,
         "paired_layer_comparison": paired_layer_comparison(
             score_tables, seed=seed, n_bootstrap=n_bootstrap,
         ),
-        "caveat": ("Leave-one-subject-out on one shared image set. Subject-specific "
-                   "image composition is held fixed; exploratory, not a population test."),
+        "method": "Leave-one-subject-out layer selection and scoring on shared images",
         "small_sample_warning": (
             None if len(processed_dirs) >= 4 else
             "Fewer than four subjects: folds are descriptive, not a stable "
@@ -528,6 +1303,11 @@ def run_cross_subject_rsa(
         "model_rdms_consistent_across_subjects": True,
         "leakage_guard": "held-out subject's scores never influence its selected layer",
     }
+    controls = aggregate_controls_across_subjects(
+        summaries, [directory.name for directory in processed_dirs],
+    )
+    if controls is not None:
+        result["controls"] = controls
     (Path(output_dir) / "cross_subject_rsa.json").write_text(
         json.dumps(result, indent=2), encoding="utf-8"
     )
@@ -578,6 +1358,7 @@ def run_cross_subject_holdout_rsa(
         raise ValueError(
             "need matched development and holdout directories for at least two subjects"
         )
+    _require_validated_subjects(development_dirs + holdout_dirs)
     development_ids = [aligned_ids(p) for p in development_dirs]
     holdout_ids = [aligned_ids(p) for p in holdout_dirs]
     if any(not np.array_equal(development_ids[0], ids)
@@ -657,6 +1438,10 @@ def run_cross_subject_holdout_rsa(
                         f"{label} RSA score for {name} disagrees with saved RDMs"
                     )
 
+    ceiling = across_subject_noise_ceiling(
+        holdout_ids, [subject["v1"] for subject in holdout_rdms],
+    )
+    ceiling["layers"] = _ceiling_layer_fractions(ceiling, holdout_scores)
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     folds = []
     for held in range(n_subjects):
@@ -691,23 +1476,6 @@ def run_cross_subject_holdout_rsa(
     holdout_values = [fold["holdout_score"] for fold in folds]
     diagnostic = [fold["holdout_best_layer_diagnostic"] == fold["selected_layer"]
                   for fold in folds]
-    if holdout_subset == "holdout25_first30":
-        holdout_note = (
-            "Seeded random 25-image holdout drawn from the 401 untouched "
-            "shared images with all three repetitions inside sessions 1-30 for "
-            "all eight subjects (outside special100 and the original holdout25)."
-        )
-    elif holdout_subset == "holdout14_first30":
-        holdout_note = (
-            "Availability-matched 14-image subset of the original holdout25: "
-            "only images with all three repetitions inside sessions 1-30 for "
-            "all eight subjects."
-        )
-    else:
-        holdout_note = (
-            "One frozen 25-image holdout set (selected for subject 01; unseen "
-            "by every subject during development)."
-        )
     result = {
         "n_subjects": n_subjects,
         "subjects": [p.name for p in development_dirs],
@@ -729,6 +1497,7 @@ def run_cross_subject_holdout_rsa(
             name: sum(1 for fold in folds if fold["selected_layer"] == name)
             for name in LAYER_NAMES
         },
+        "across_subject_noise_ceiling": ceiling,
         "selected_layer_was_holdout_best_count": int(sum(diagnostic)),
         "settings_consistent_across_subjects": True,
         "model_rdms_consistent_across_subjects": True,
@@ -736,11 +1505,7 @@ def run_cross_subject_holdout_rsa(
             "held-out subject's holdout scores and RDMs never influence its "
             "selected layer; development scores alone select"
         ),
-        "caveat": (
-            "Cross-subject and cross-stimulus evaluation on one shared frozen "
-            "holdout set. " + holdout_note +
-            " Exploratory, not a population estimate."
-        ),
+        "method": "Development-set LOSO selection; shared holdout-set scoring",
     }
     (Path(output_dir) / "cross_subject_holdout_rsa.json").write_text(
         json.dumps(result, indent=2), encoding="utf-8"

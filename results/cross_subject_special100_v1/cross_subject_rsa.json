@@ -1,0 +1,1487 @@
+{
+  "n_subjects": 8,
+  "subjects": [
+    "subj01_special100_v1",
+    "subj02_special100_v1",
+    "subj03_special100_v1",
+    "subj04_special100_v1",
+    "subj05_special100_v1",
+    "subj06_special100_v1",
+    "subj07_special100_v1",
+    "subj08_special100_v1"
+  ],
+  "selection_rule": "mean training-subject Spearman rho; layer fixed before held-out scoring",
+  "n_bootstrap": 2000,
+  "image_ids": [
+    3078,
+    3172,
+    3914,
+    4424,
+    4668,
+    5584,
+    6522,
+    6802,
+    7208,
+    11636,
+    11726,
+    11797,
+    11943,
+    12923,
+    13139,
+    13614,
+    15365,
+    16345,
+    16617,
+    17375,
+    19437,
+    21951,
+    22880,
+    23994,
+    24531,
+    24641,
+    25112,
+    25372,
+    25703,
+    26459,
+    27243,
+    27436,
+    28069,
+    28350,
+    28596,
+    30396,
+    30408,
+    31660,
+    34830,
+    35987,
+    36975,
+    36979,
+    37225,
+    38023,
+    38487,
+    39370,
+    40549,
+    40847,
+    42698,
+    42852,
+    43225,
+    43676,
+    43690,
+    43819,
+    44845,
+    45214,
+    45596,
+    45982,
+    46373,
+    47071,
+    47294,
+    50115,
+    50756,
+    50812,
+    51078,
+    53053,
+    53156,
+    53371,
+    54258,
+    54362,
+    54914,
+    55679,
+    55969,
+    56785,
+    56912,
+    56949,
+    57554,
+    59024,
+    59995,
+    61874,
+    62210,
+    63183,
+    63932,
+    64499,
+    65254,
+    65800,
+    66005,
+    66977,
+    67830,
+    68340,
+    68742,
+    68898,
+    69814,
+    69840,
+    70194,
+    70233,
+    70506,
+    71411,
+    72016,
+    72720
+  ],
+  "folds": [
+    {
+      "subject": "subj01_special100_v1",
+      "held_out_score": 0.3535177318102196,
+      "selected_layer": "conv2_1",
+      "training_mean_scores": {
+        "conv1_1": 0.16069364493717816,
+        "conv1_2": 0.07501000991063099,
+        "conv2_1": 0.2719517119073878,
+        "conv2_2": 0.14728848189916985,
+        "conv3_1": 0.2517281191047819,
+        "conv3_2": 0.16936048824411903,
+        "conv3_3": 0.0633402587033277,
+        "conv4_1": 0.1181912687573402,
+        "conv4_2": 0.05976212852514142,
+        "conv4_3": 0.028752459153499253,
+        "conv5_1": 0.053879129787161535,
+        "conv5_2": 0.02848994853480419,
+        "conv5_3": 0.03504830566222228
+      },
+      "held_out_mean_rho_across_layers": 0.14308183768498298,
+      "held_out_best_layer_diagnostic": "conv2_1",
+      "held_out_image_bootstrap_interval": {
+        "lower": 0.23286893262703717,
+        "upper": 0.4723230237658039,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      },
+      "image_ids_equal_to_reference": true
+    },
+    {
+      "subject": "subj02_special100_v1",
+      "held_out_score": 0.33921383501963276,
+      "selected_layer": "conv2_1",
+      "training_mean_scores": {
+        "conv1_1": 0.16449759111213083,
+        "conv1_2": 0.076746411576565,
+        "conv2_1": 0.2739951257346145,
+        "conv2_2": 0.15295404967056125,
+        "conv3_1": 0.25201207642861356,
+        "conv3_2": 0.16739815766137087,
+        "conv3_3": 0.06484047995383704,
+        "conv4_1": 0.11536073833771232,
+        "conv4_2": 0.057103248893453716,
+        "conv4_3": 0.02743452106034102,
+        "conv5_1": 0.05165965783178435,
+        "conv5_2": 0.02638288207706694,
+        "conv5_3": 0.03299212826928142
+      },
+      "held_out_mean_rho_across_layers": 0.1431458535031384,
+      "held_out_best_layer_diagnostic": "conv2_1",
+      "held_out_image_bootstrap_interval": {
+        "lower": 0.18804144891896774,
+        "upper": 0.463351380289184,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      },
+      "image_ids_equal_to_reference": true
+    },
+    {
+      "subject": "subj03_special100_v1",
+      "held_out_score": 0.2957621328061473,
+      "selected_layer": "conv2_1",
+      "training_mean_scores": {
+        "conv1_1": 0.16388205037808742,
+        "conv1_2": 0.07912127313485436,
+        "conv2_1": 0.2802025117651124,
+        "conv2_2": 0.1535983328120285,
+        "conv3_1": 0.2590858425602812,
+        "conv3_2": 0.17694915093596925,
+        "conv3_3": 0.07018383587038636,
+        "conv4_1": 0.12457526896999481,
+        "conv4_2": 0.06690818464482205,
+        "conv4_3": 0.033177317885263465,
+        "conv5_1": 0.053558521386584054,
+        "conv5_2": 0.02486667295262256,
+        "conv5_3": 0.0316173508182448
+      },
+      "held_out_mean_rho_across_layers": 0.11388087515325923,
+      "held_out_best_layer_diagnostic": "conv2_1",
+      "held_out_image_bootstrap_interval": {
+        "lower": 0.165435866456664,
+        "upper": 0.4179874463874011,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      },
+      "image_ids_equal_to_reference": true
+    },
+    {
+      "subject": "subj04_special100_v1",
+      "held_out_score": 0.3069107413437803,
+      "selected_layer": "conv2_1",
+      "training_mean_scores": {
+        "conv1_1": 0.15633125015300836,
+        "conv1_2": 0.07076063293277472,
+        "conv2_1": 0.2786098534025934,
+        "conv2_2": 0.15160864195413515,
+        "conv3_1": 0.2528863545518845,
+        "conv3_2": 0.1706037679645862,
+        "conv3_3": 0.06439959354936221,
+        "conv4_1": 0.1192974311199416,
+        "conv4_2": 0.06017104707731024,
+        "conv4_3": 0.029425584353170907,
+        "conv5_1": 0.05208464356408985,
+        "conv5_2": 0.02527415638638174,
+        "conv5_3": 0.03324222242427915
+      },
+      "held_out_mean_rho_across_layers": 0.14243610151980787,
+      "held_out_best_layer_diagnostic": "conv2_1",
+      "held_out_image_bootstrap_interval": {
+        "lower": 0.15462921312636238,
+        "upper": 0.44008108928118456,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      },
+      "image_ids_equal_to_reference": true
+    },
+    {
+      "subject": "subj05_special100_v1",
+      "held_out_score": 0.22673536281134674,
+      "selected_layer": "conv2_1",
+      "training_mean_scores": {
+        "conv1_1": 0.1621510714230137,
+        "conv1_2": 0.08318160121712427,
+        "conv2_1": 0.2900634789072268,
+        "conv2_2": 0.16155135294697054,
+        "conv3_1": 0.2657652438633518,
+        "conv3_2": 0.18184363047903568,
+        "conv3_3": 0.0741521260922824,
+        "conv4_1": 0.12555293710071724,
+        "conv4_2": 0.06615019126135502,
+        "conv4_3": 0.036757616902714244,
+        "conv5_1": 0.05482740347086947,
+        "conv5_2": 0.02495839486667224,
+        "conv5_3": 0.03407842895216965
+      },
+      "held_out_mean_rho_across_layers": 0.09056163333904672,
+      "held_out_best_layer_diagnostic": "conv2_1",
+      "held_out_image_bootstrap_interval": {
+        "lower": 0.09714880912353858,
+        "upper": 0.3533175936574619,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      },
+      "image_ids_equal_to_reference": true
+    },
+    {
+      "subject": "subj06_special100_v1",
+      "held_out_score": 0.20938715875091898,
+      "selected_layer": "conv2_1",
+      "training_mean_scores": {
+        "conv1_1": 0.17040990885862045,
+        "conv1_2": 0.08214480951931728,
+        "conv2_1": 0.2925417937730022,
+        "conv2_2": 0.16590085432468435,
+        "conv3_1": 0.2710816374331231,
+        "conv3_2": 0.18430324875228266,
+        "conv3_3": 0.07700316017419195,
+        "conv4_1": 0.13077776477706812,
+        "conv4_2": 0.07070159539572861,
+        "conv4_3": 0.03714616701186297,
+        "conv5_1": 0.06010367209861235,
+        "conv5_2": 0.0326856175113419,
+        "conv5_3": 0.040097954514453985
+      },
+      "held_out_mean_rho_across_layers": 0.0615575605216999,
+      "held_out_best_layer_diagnostic": "conv2_1",
+      "held_out_image_bootstrap_interval": {
+        "lower": 0.07969058078463488,
+        "upper": 0.3270702671792242,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      },
+      "image_ids_equal_to_reference": true
+    },
+    {
+      "subject": "subj07_special100_v1",
+      "held_out_score": 0.30824438724441117,
+      "selected_layer": "conv2_1",
+      "training_mean_scores": {
+        "conv1_1": 0.15982546956599153,
+        "conv1_2": 0.0727557694546803,
+        "conv2_1": 0.2784193325596461,
+        "conv2_2": 0.15200438303792155,
+        "conv3_1": 0.2479478729366052,
+        "conv3_2": 0.16763498590530798,
+        "conv3_3": 0.06264529378050109,
+        "conv4_1": 0.11360927727250876,
+        "conv4_2": 0.05486595245378341,
+        "conv4_3": 0.022186777413666516,
+        "conv5_1": 0.04475796503994763,
+        "conv5_2": 0.017630315281299613,
+        "conv5_3": 0.024607200644825855
+      },
+      "held_out_mean_rho_across_layers": 0.16710010833579456,
+      "held_out_best_layer_diagnostic": "conv3_1",
+      "held_out_image_bootstrap_interval": {
+        "lower": 0.17722080182406152,
+        "upper": 0.4292700067880437,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      },
+      "image_ids_equal_to_reference": true
+    },
+    {
+      "subject": "subj08_special100_v1",
+      "held_out_score": 0.2174083653754773,
+      "selected_layer": "conv2_1",
+      "training_mean_scores": {
+        "conv1_1": 0.17287163523056565,
+        "conv1_2": 0.08578115939651122,
+        "conv2_1": 0.29139590711235097,
+        "conv2_2": 0.1631765211984215,
+        "conv3_1": 0.26826296248531484,
+        "conv3_2": 0.1825694398774959,
+        "conv3_3": 0.07438299314538499,
+        "conv4_1": 0.1294592753912926,
+        "conv4_2": 0.06851865509745657,
+        "conv4_3": 0.03661110246471693,
+        "conv5_1": 0.05712677767782099,
+        "conv5_2": 0.030942729241069413,
+        "conv5_3": 0.03931964321738206
+      },
+      "held_out_mean_rho_across_layers": 0.06935415115704947,
+      "held_out_best_layer_diagnostic": "conv2_1",
+      "held_out_image_bootstrap_interval": {
+        "lower": 0.08028318052040229,
+        "upper": 0.3438497203098056,
+        "seed": 20261212,
+        "replicates": 2000,
+        "method": "95% percentile bootstrap over images; duplicate self-pairs excluded",
+        "caveat": "Exploratory, fixed-layer, single-subject interval; not independent pair samples."
+      },
+      "image_ids_equal_to_reference": true
+    }
+  ],
+  "held_out_mean_rho": 0.28214746439524174,
+  "held_out_min_rho": 0.20938715875091898,
+  "held_out_max_rho": 0.3535177318102196,
+  "selected_layer_was_held_out_best_count": 7,
+  "layer_selection_counts": {
+    "conv1_1": 0,
+    "conv1_2": 0,
+    "conv2_1": 8,
+    "conv2_2": 0,
+    "conv3_1": 0,
+    "conv3_2": 0,
+    "conv3_3": 0,
+    "conv4_1": 0,
+    "conv4_2": 0,
+    "conv4_3": 0,
+    "conv5_1": 0,
+    "conv5_2": 0,
+    "conv5_3": 0
+  },
+  "across_subject_noise_ceiling": {
+    "lower_bound": 0.630913485558497,
+    "upper_bound": 0.7277396338083029,
+    "lower_per_subject": [
+      0.6083748349716238,
+      0.7213907240128319,
+      0.6831916841035771,
+      0.6272861108684531,
+      0.5867894905637467,
+      0.6572610988340131,
+      0.6176407822786043,
+      0.5453731588351268
+    ],
+    "upper_per_subject": [
+      0.7109150521912865,
+      0.7991208565559899,
+      0.7696955230443421,
+      0.7235930934570547,
+      0.6949506776173026,
+      0.7473230747276816,
+      0.7170737874410911,
+      0.6592450054316741
+    ],
+    "n_subjects": 8,
+    "n_images": 100,
+    "method": "Rank each V1 RDM upper triangle; mean over subjects of Spearman rho with the mean ranked RDM of the other subjects (lower) or all subjects including self (upper); Nili et al. (2014).",
+    "caveat": "Descriptive group ceiling on one shared image set; the upper bound is self-including and positive even for independent RDMs. A nonpositive lower bound cannot normalize model scores.",
+    "layers": {
+      "conv1_1": {
+        "mean_rho": 0.16383282770732452,
+        "fraction_of_lower_bound": 0.2596755838279419
+      },
+      "conv1_2": {
+        "mean_rho": 0.07818770839280725,
+        "fraction_of_lower_bound": 0.12392778119743939
+      },
+      "conv2_1": {
+        "mean_rho": 0.28214746439524174,
+        "fraction_of_lower_bound": 0.4472046815507189
+      },
+      "conv2_2": {
+        "mean_rho": 0.15601032723048658,
+        "fraction_of_lower_bound": 0.24727689422010557
+      },
+      "conv3_1": {
+        "mean_rho": 0.2585962636704945,
+        "fraction_of_lower_bound": 0.40987594906388786
+      },
+      "conv3_2": {
+        "mean_rho": 0.17508285872752094,
+        "fraction_of_lower_bound": 0.2775069208934949
+      },
+      "conv3_3": {
+        "mean_rho": 0.06886846765865923,
+        "fraction_of_lower_bound": 0.10915675323962287
+      },
+      "conv4_1": {
+        "mean_rho": 0.12210299521582195,
+        "fraction_of_lower_bound": 0.1935336587515386
+      },
+      "conv4_2": {
+        "mean_rho": 0.06302262541863138,
+        "fraction_of_lower_bound": 0.09989107359599789
+      },
+      "conv4_3": {
+        "mean_rho": 0.03143644328065441,
+        "fraction_of_lower_bound": 0.049826868501354434
+      },
+      "conv5_1": {
+        "mean_rho": 0.05349972135710879,
+        "fraction_of_lower_bound": 0.08479723857820186
+      },
+      "conv5_2": {
+        "mean_rho": 0.026403839606407326,
+        "fraction_of_lower_bound": 0.041850174724089355
+      },
+      "conv5_3": {
+        "mean_rho": 0.033875404312857404,
+        "fraction_of_lower_bound": 0.05369262995364607
+      }
+    }
+  },
+  "paired_layer_comparison": {
+    "better_layer": "conv2_1",
+    "worse_layer": "conv3_1",
+    "subject_mean_scores": {
+      "conv1_1": 0.16383282770732452,
+      "conv1_2": 0.07818770839280727,
+      "conv2_1": 0.28214746439524174,
+      "conv2_2": 0.15601032723048658,
+      "conv3_1": 0.2585962636704945,
+      "conv3_2": 0.17508285872752094,
+      "conv3_3": 0.06886846765865921,
+      "conv4_1": 0.12210299521582195,
+      "conv4_2": 0.06302262541863138,
+      "conv4_3": 0.03143644328065441,
+      "conv5_1": 0.05349972135710878,
+      "conv5_2": 0.026403839606407322,
+      "conv5_3": 0.0338754043128574
+    },
+    "mean_difference": 0.02355120072474728,
+    "per_subject_differences": [
+      0.04684445617973665,
+      0.03452826065597159,
+      0.04059292136416004,
+      0.008345113843015728,
+      0.018321960490853134,
+      0.03818851141882451,
+      -0.024890611563308518,
+      0.026478993408725116
+    ],
+    "subjects_with_better_layer_higher": 7,
+    "n_subjects": 8,
+    "sign_test_two_sided_p": 0.0703125,
+    "subject_bootstrap_interval": [
+      0.007036482300696234,
+      0.036811378461063415
+    ],
+    "n_bootstrap": 2000,
+    "seed": 20261212,
+    "method": "paired per-subject rho difference; better layer ranked by mean rho",
+    "caveat": "Subjects share one image set and are not a random sample; interval and sign test are descriptive, not population inference."
+  },
+  "caveat": "Leave-one-subject-out on one shared image set. Subject-specific image composition is held fixed; exploratory, not a population test.",
+  "small_sample_warning": null,
+  "model_rdms_consistent_across_subjects": true,
+  "leakage_guard": "held-out subject's scores never influence its selected layer",
+  "controls": {
+    "n_subjects": 8,
+    "subjects": [
+      "subj01_special100_v1",
+      "subj02_special100_v1",
+      "subj03_special100_v1",
+      "subj04_special100_v1",
+      "subj05_special100_v1",
+      "subj06_special100_v1",
+      "subj07_special100_v1",
+      "subj08_special100_v1"
+    ],
+    "untrained_weights": {
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "n_seeds": 3,
+      "per_layer": {
+        "conv1_1": {
+          "mean_rho_across_subjects": 0.09970577429128494,
+          "min_rho_across_subjects": 0.07830084589015446,
+          "max_rho_across_subjects": 0.1220176025304975,
+          "min_seed_rho_across_subjects": 0.013157224890444515,
+          "max_seed_rho_across_subjects": 0.1573320658746693,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.1220176025304975,
+              "min_rho": 0.05322518075590304,
+              "max_rho": 0.1573320658746693
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.07830084589015446,
+              "min_rho": 0.013157224890444515,
+              "max_rho": 0.11211217698709879
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.11459747417198507,
+              "min_rho": 0.05088753273948431,
+              "max_rho": 0.14909701084199467
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.10755256839149331,
+              "min_rho": 0.05169645030286555,
+              "max_rho": 0.13764428068597456
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.10069811091849086,
+              "min_rho": 0.022897101725627617,
+              "max_rho": 0.142025378106153
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.09146366809651178,
+              "min_rho": 0.02569921625697081,
+              "max_rho": 0.1259573249286859
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.09680093919122568,
+              "min_rho": 0.04484574014723317,
+              "max_rho": 0.12404309861188646
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.0862149851399208,
+              "min_rho": 0.02867761514441433,
+              "max_rho": 0.11675219532926766
+            }
+          }
+        },
+        "conv1_2": {
+          "mean_rho_across_subjects": 0.13630340859607487,
+          "min_rho_across_subjects": 0.11385288146088762,
+          "max_rho_across_subjects": 0.16840480227356522,
+          "min_seed_rho_across_subjects": 0.06913243104851201,
+          "max_seed_rho_across_subjects": 0.22544908227526278,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.15180275838940485,
+              "min_rho": 0.11073419934923397,
+              "max_rho": 0.20120054619988192
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.1266878097462016,
+              "min_rho": 0.08447244509710186,
+              "max_rho": 0.17764527339257616
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.16840480227356522,
+              "min_rho": 0.1303976304658604,
+              "max_rho": 0.22544908227526278
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.14729309701044466,
+              "min_rho": 0.11540160626464847,
+              "max_rho": 0.1982053898825932
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.13721722464537567,
+              "min_rho": 0.08827180459635385,
+              "max_rho": 0.20218470431420282
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.11586553362660525,
+              "min_rho": 0.06913243104851201,
+              "max_rho": 0.17026469796903299
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.12930316161611408,
+              "min_rho": 0.09041860148428153,
+              "max_rho": 0.16389115537158122
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.11385288146088762,
+              "min_rho": 0.073024189092765,
+              "max_rho": 0.16526037580605912
+            }
+          }
+        },
+        "conv2_1": {
+          "mean_rho_across_subjects": 0.19947651888891993,
+          "min_rho_across_subjects": 0.16880715400665822,
+          "max_rho_across_subjects": 0.23116891264011974,
+          "min_seed_rho_across_subjects": 0.12635103264306496,
+          "max_seed_rho_across_subjects": 0.25134367126350343,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.2187930794147539,
+              "min_rho": 0.18688519532756287,
+              "max_rho": 0.23907025771505233
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.20861560838122273,
+              "min_rho": 0.17568542104812593,
+              "max_rho": 0.23739325277627057
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.23116891264011974,
+              "min_rho": 0.2000273242679655,
+              "max_rho": 0.25134367126350343
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.19776498613796276,
+              "min_rho": 0.16908026490759906,
+              "max_rho": 0.2240014309498502
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.19025787051943724,
+              "min_rho": 0.1626794049690914,
+              "max_rho": 0.20788217250364302
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.16880715400665822,
+              "min_rho": 0.12635103264306496,
+              "max_rho": 0.20640546984848773
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.20452447244662372,
+              "min_rho": 0.1671165005445074,
+              "max_rho": 0.24107686759832517
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.1758800675645812,
+              "min_rho": 0.13772398020937357,
+              "max_rho": 0.20680877807409656
+            }
+          }
+        },
+        "conv2_2": {
+          "mean_rho_across_subjects": 0.21624570166123624,
+          "min_rho_across_subjects": 0.18974624448945718,
+          "max_rho_across_subjects": 0.2463030641269978,
+          "min_seed_rho_across_subjects": 0.16097794067456517,
+          "max_seed_rho_across_subjects": 0.2623936729576005,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.23198661246878852,
+              "min_rho": 0.21474192969892186,
+              "max_rho": 0.2552457137623105
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.23304522416655335,
+              "min_rho": 0.22407789216750737,
+              "max_rho": 0.23784342602994812
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.2463030641269978,
+              "min_rho": 0.23593704057488388,
+              "max_rho": 0.2623936729576005
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.1977431497649282,
+              "min_rho": 0.18871183873938732,
+              "max_rho": 0.20880827192113724
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.21336539586724745,
+              "min_rho": 0.19871716337871073,
+              "max_rho": 0.23358521747417504
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.18974624448945718,
+              "min_rho": 0.16097794067456517,
+              "max_rho": 0.21066322479713104
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.21760698106416573,
+              "min_rho": 0.201727222324336,
+              "max_rho": 0.24358477530466505
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.2001689413417517,
+              "min_rho": 0.1738545410278814,
+              "max_rho": 0.21664007989552211
+            }
+          }
+        },
+        "conv3_1": {
+          "mean_rho_across_subjects": 0.2280948524547487,
+          "min_rho_across_subjects": 0.19384486761926623,
+          "max_rho_across_subjects": 0.2607491636543335,
+          "min_seed_rho_across_subjects": 0.14682991309894006,
+          "max_seed_rho_across_subjects": 0.28418797808457485,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.25977606630115524,
+              "min_rho": 0.22612215578070705,
+              "max_rho": 0.28418797808457485
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.2607491636543335,
+              "min_rho": 0.24327096279930938,
+              "max_rho": 0.27128572306314563
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.2602812286932385,
+              "min_rho": 0.23708947125209154,
+              "max_rho": 0.2828542899524856
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.20438819628468963,
+              "min_rho": 0.18353715933343379,
+              "max_rho": 0.22606440661855368
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.21330984548510826,
+              "min_rho": 0.1902149850597737,
+              "max_rho": 0.23877678995576776
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.19384486761926623,
+              "min_rho": 0.14682991309894006,
+              "max_rho": 0.21973493324434076
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.21627950505630922,
+              "min_rho": 0.19241161380227703,
+              "max_rho": 0.24132364895726321
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.21612994654388887,
+              "min_rho": 0.17561857259948765,
+              "max_rho": 0.2385601689401242
+            }
+          }
+        },
+        "conv3_2": {
+          "mean_rho_across_subjects": 0.2185606625568396,
+          "min_rho_across_subjects": 0.18551603399003389,
+          "max_rho_across_subjects": 0.2563644030617041,
+          "min_seed_rho_across_subjects": 0.16645277261908406,
+          "max_seed_rho_across_subjects": 0.2652289126751609,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.24662860994230051,
+              "min_rho": 0.23877971838928777,
+              "max_rho": 0.2520766866504929
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.2563644030617041,
+              "min_rho": 0.24978796055194638,
+              "max_rho": 0.2652289126751609
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.24999286684594177,
+              "min_rho": 0.2447114338986702,
+              "max_rho": 0.2541400461632389
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.19031974859933887,
+              "min_rho": 0.1889239460345607,
+              "max_rho": 0.1910492809634468
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.20432701363698477,
+              "min_rho": 0.20037184452579457,
+              "max_rho": 0.20654056803831236
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.18551603399003389,
+              "min_rho": 0.16645277261908406,
+              "max_rho": 0.20107121769688685
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.20501592696090998,
+              "min_rho": 0.189042989139612,
+              "max_rho": 0.2215704972654251
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.21032069741750273,
+              "min_rho": 0.19650565052869254,
+              "max_rho": 0.21977808580011057
+            }
+          }
+        },
+        "conv3_3": {
+          "mean_rho_across_subjects": 0.20680386606352677,
+          "min_rho_across_subjects": 0.17202676219651578,
+          "max_rho_across_subjects": 0.24638113312126705,
+          "min_seed_rho_across_subjects": 0.12509525260953228,
+          "max_seed_rho_across_subjects": 0.2591457084492605,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.2383716832635718,
+              "min_rho": 0.205110402039183,
+              "max_rho": 0.25621953963323907
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.24638113312126705,
+              "min_rho": 0.2359272078727322,
+              "max_rho": 0.252376879518886
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.23883035207615977,
+              "min_rho": 0.2117766238535952,
+              "max_rho": 0.2591457084492605
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.1783241584314901,
+              "min_rho": 0.16077575711670172,
+              "max_rho": 0.1925228954585413
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.18778869274825505,
+              "min_rho": 0.16235619277068383,
+              "max_rho": 0.20269873193287277
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.17202676219651578,
+              "min_rho": 0.12509525260953228,
+              "max_rho": 0.20305980199805937
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.19117020375791824,
+              "min_rho": 0.1659636402305985,
+              "max_rho": 0.21511734848550335
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.20153794291303642,
+              "min_rho": 0.16563653162494982,
+              "max_rho": 0.22163538330700086
+            }
+          }
+        },
+        "conv4_1": {
+          "mean_rho_across_subjects": 0.24124473576289354,
+          "min_rho_across_subjects": 0.21068975158906977,
+          "max_rho_across_subjects": 0.2902519937251717,
+          "min_seed_rho_across_subjects": 0.12525141760525585,
+          "max_seed_rho_across_subjects": 0.33833022642117194,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.28604848469815763,
+              "min_rho": 0.227408780710735,
+              "max_rho": 0.33833022642117194
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.2902519937251717,
+              "min_rho": 0.2504542144246347,
+              "max_rho": 0.33336596810807334
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.2721714313711459,
+              "min_rho": 0.20775404812748066,
+              "max_rho": 0.3250784343552983
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.21068975158906977,
+              "min_rho": 0.15964004359248615,
+              "max_rho": 0.2536492992868048
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.21096647512577035,
+              "min_rho": 0.15741549780598937,
+              "max_rho": 0.2479469317628895
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.2117077597349203,
+              "min_rho": 0.12525141760525585,
+              "max_rho": 0.28077672376347307
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.21158510972278513,
+              "min_rho": 0.15647270715091932,
+              "max_rho": 0.26950495470186886
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.23653688013612742,
+              "min_rho": 0.1701071248721525,
+              "max_rho": 0.29387066996300854
+            }
+          }
+        },
+        "conv4_2": {
+          "mean_rho_across_subjects": 0.22388572698097983,
+          "min_rho_across_subjects": 0.19329385592170803,
+          "max_rho_across_subjects": 0.27341852571453207,
+          "min_seed_rho_across_subjects": 0.11748816537515863,
+          "max_seed_rho_across_subjects": 0.32181932526640095,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.26777867559204355,
+              "min_rho": 0.21892411981322177,
+              "max_rho": 0.3216737910120105
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.27341852571453207,
+              "min_rho": 0.24050819178796307,
+              "max_rho": 0.32181932526640095
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.2531190754756559,
+              "min_rho": 0.2023395251334911,
+              "max_rho": 0.3066921013321148
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.19534375689030892,
+              "min_rho": 0.1543685743559413,
+              "max_rho": 0.24023718087176157
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.19439600434228213,
+              "min_rho": 0.15145992439630773,
+              "max_rho": 0.23602820669887423
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.19329385592170803,
+              "min_rho": 0.11748816537515863,
+              "max_rho": 0.26265634743352956
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.19393332531174656,
+              "min_rho": 0.14822100030265534,
+              "max_rho": 0.25783050265642604
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.21980259659956167,
+              "min_rho": 0.1594297878378169,
+              "max_rho": 0.28126367882584946
+            }
+          }
+        },
+        "conv4_3": {
+          "mean_rho_across_subjects": 0.21951373039404531,
+          "min_rho_across_subjects": 0.18631710189899575,
+          "max_rho_across_subjects": 0.2727329479255604,
+          "min_seed_rho_across_subjects": 0.10810892549853462,
+          "max_seed_rho_across_subjects": 0.31611514382817374,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.2643331163483109,
+              "min_rho": 0.21429734826116614,
+              "max_rho": 0.3147888033618415
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.2727329479255604,
+              "min_rho": 0.23843362299161253,
+              "max_rho": 0.31611514382817374
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.2472762153930214,
+              "min_rho": 0.19506702240651314,
+              "max_rho": 0.29296810627710446
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.18981881771085243,
+              "min_rho": 0.14965839238633052,
+              "max_rho": 0.22786551957229115
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.18889648771094833,
+              "min_rho": 0.14307342852990831,
+              "max_rho": 0.22357048140149688
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.18631710189899575,
+              "min_rho": 0.10810892549853462,
+              "max_rho": 0.25236660597174104
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.19053740546735512,
+              "min_rho": 0.14277550562887298,
+              "max_rho": 0.2495649236603872
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.21619775069731814,
+              "min_rho": 0.15468242163379395,
+              "max_rho": 0.2734423152480609
+            }
+          }
+        },
+        "conv5_1": {
+          "mean_rho_across_subjects": 0.22813464551073295,
+          "min_rho_across_subjects": 0.18817702396761252,
+          "max_rho_across_subjects": 0.28761824464205016,
+          "min_seed_rho_across_subjects": 0.09947665912471368,
+          "max_seed_rho_across_subjects": 0.35680684156571085,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.2808213899442504,
+              "min_rho": 0.21380039877682874,
+              "max_rho": 0.3557945975453157
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.28761824464205016,
+              "min_rho": 0.23564153766660698,
+              "max_rho": 0.35680684156571085
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.24844944727122828,
+              "min_rho": 0.16944637060350434,
+              "max_rho": 0.32954467975913154
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.20367728119381398,
+              "min_rho": 0.1424441139197356,
+              "max_rho": 0.2631934777480051
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.18817702396761252,
+              "min_rho": 0.12307580723545605,
+              "max_rho": 0.248155847256195
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.20243238552773538,
+              "min_rho": 0.09947665912471368,
+              "max_rho": 0.2999796458163844
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.19176215350787498,
+              "min_rho": 0.12886323913789707,
+              "max_rho": 0.27170265385827397
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.22213923803129787,
+              "min_rho": 0.14082525463124218,
+              "max_rho": 0.3066071652831529
+            }
+          }
+        },
+        "conv5_2": {
+          "mean_rho_across_subjects": 0.22330700312480126,
+          "min_rho_across_subjects": 0.18193059560408312,
+          "max_rho_across_subjects": 0.28414421051637473,
+          "min_seed_rho_across_subjects": 0.1162379660242797,
+          "max_seed_rho_across_subjects": 0.3447748583123692,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.2761365102379887,
+              "min_rho": 0.23240496914453165,
+              "max_rho": 0.3386698829406764
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.28414421051637473,
+              "min_rho": 0.25212814620697216,
+              "max_rho": 0.3447748583123692
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.24320031072629414,
+              "min_rho": 0.1903986707782818,
+              "max_rho": 0.31457699852189785
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.19926842439183545,
+              "min_rho": 0.1524795208379149,
+              "max_rho": 0.2572895705887226
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.18193059560408312,
+              "min_rho": 0.13841720988681375,
+              "max_rho": 0.2348718257330207
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.1975657902478609,
+              "min_rho": 0.1162379660242797,
+              "max_rho": 0.28864569932082496
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.18498999492114301,
+              "min_rho": 0.13944653896527748,
+              "max_rho": 0.25605694946418156
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.21922018835283008,
+              "min_rho": 0.158832253988918,
+              "max_rho": 0.293747159825412
+            }
+          }
+        },
+        "conv5_3": {
+          "mean_rho_across_subjects": 0.22019568646542287,
+          "min_rho_across_subjects": 0.17634148033403188,
+          "max_rho_across_subjects": 0.28426744900362544,
+          "min_seed_rho_across_subjects": 0.1153210416160548,
+          "max_seed_rho_across_subjects": 0.3433999239235742,
+          "per_subject": {
+            "subj01_special100_v1": {
+              "mean_rho": 0.27197405309335854,
+              "min_rho": 0.23337165767904572,
+              "max_rho": 0.3326899548597976
+            },
+            "subj02_special100_v1": {
+              "mean_rho": 0.28426744900362544,
+              "min_rho": 0.2521816986357322,
+              "max_rho": 0.3433999239235742
+            },
+            "subj03_special100_v1": {
+              "mean_rho": 0.239268751407162,
+              "min_rho": 0.19113720422961908,
+              "max_rho": 0.3048330199399397
+            },
+            "subj04_special100_v1": {
+              "mean_rho": 0.19506192064952832,
+              "min_rho": 0.15005035498253266,
+              "max_rho": 0.2521550861676054
+            },
+            "subj05_special100_v1": {
+              "mean_rho": 0.17634148033403188,
+              "min_rho": 0.13694427772631604,
+              "max_rho": 0.2274432874142446
+            },
+            "subj06_special100_v1": {
+              "mean_rho": 0.1927498638592899,
+              "min_rho": 0.1153210416160548,
+              "max_rho": 0.2829998940425454
+            },
+            "subj07_special100_v1": {
+              "mean_rho": 0.18309088750446004,
+              "min_rho": 0.14173514619546998,
+              "max_rho": 0.2531812822626133
+            },
+            "subj08_special100_v1": {
+              "mean_rho": 0.2188110858719268,
+              "min_rho": 0.16558135724446132,
+              "max_rho": 0.2877325959205527
+            }
+          }
+        }
+      }
+    },
+    "low_level_baselines": {
+      "pixel_grayscale_64": {
+        "mean_rho_across_subjects": 0.021012694139793998,
+        "min_rho_across_subjects": -0.009613050291618875,
+        "max_rho_across_subjects": 0.03973872889033289,
+        "per_subject": {
+          "subj01_special100_v1": 0.034067152189886256,
+          "subj02_special100_v1": -6.0060317884191285e-05,
+          "subj03_special100_v1": 0.01819518369636848,
+          "subj04_special100_v1": 0.03466688737970537,
+          "subj05_special100_v1": -0.009613050291618875,
+          "subj06_special100_v1": 0.013766023745046947,
+          "subj07_special100_v1": 0.03734068782651509,
+          "subj08_special100_v1": 0.03973872889033289
+        }
+      },
+      "gabor_energy_7x7": {
+        "mean_rho_across_subjects": 0.12895222821560662,
+        "min_rho_across_subjects": 0.01769193014217786,
+        "max_rho_across_subjects": 0.19953144397326122,
+        "per_subject": {
+          "subj01_special100_v1": 0.1567886330217342,
+          "subj02_special100_v1": 0.19953144397326122,
+          "subj03_special100_v1": 0.08725504368806725,
+          "subj04_special100_v1": 0.15539672967347176,
+          "subj05_special100_v1": 0.01769193014217786,
+          "subj06_special100_v1": 0.1399451210776721,
+          "subj07_special100_v1": 0.199210956390862,
+          "subj08_special100_v1": 0.07579796775760649
+        }
+      }
+    },
+    "permutation_test": {
+      "n_permutations": 10000,
+      "seed": 20261212,
+      "alternative": "greater",
+      "family_wise_p_value_by_subject": {
+        "subj01_special100_v1": 9.999000099990002e-05,
+        "subj02_special100_v1": 9.999000099990002e-05,
+        "subj03_special100_v1": 9.999000099990002e-05,
+        "subj04_special100_v1": 9.999000099990002e-05,
+        "subj05_special100_v1": 0.0007999200079992001,
+        "subj06_special100_v1": 0.0016998300169983002,
+        "subj07_special100_v1": 9.999000099990002e-05,
+        "subj08_special100_v1": 0.0010998900109989002
+      },
+      "family_wise_p_value_min_across_subjects": 9.999000099990002e-05,
+      "family_wise_p_value_max_across_subjects": 0.0016998300169983002,
+      "per_layer_p_value_by_subject": {
+        "conv1_1": {
+          "subj01_special100_v1": 0.0022997700229977,
+          "subj02_special100_v1": 0.0108989101089891,
+          "subj03_special100_v1": 0.0105989401059894,
+          "subj04_special100_v1": 0.0008999100089991,
+          "subj05_special100_v1": 0.005499450054994501,
+          "subj06_special100_v1": 0.044195580441955803,
+          "subj07_special100_v1": 0.0036996300369963003,
+          "subj08_special100_v1": 0.0780921907809219
+        },
+        "conv1_2": {
+          "subj01_special100_v1": 0.007999200079992,
+          "subj02_special100_v1": 0.0245975402459754,
+          "subj03_special100_v1": 0.05549445055494451,
+          "subj04_special100_v1": 0.001999800019998,
+          "subj05_special100_v1": 0.1616838316168383,
+          "subj06_special100_v1": 0.12518748125187482,
+          "subj07_special100_v1": 0.0046995300469953,
+          "subj08_special100_v1": 0.27817218278172184
+        },
+        "conv2_1": {
+          "subj01_special100_v1": 9.999000099990002e-05,
+          "subj02_special100_v1": 9.999000099990002e-05,
+          "subj03_special100_v1": 9.999000099990002e-05,
+          "subj04_special100_v1": 9.999000099990002e-05,
+          "subj05_special100_v1": 0.00019998000199980003,
+          "subj06_special100_v1": 0.0005999400059994001,
+          "subj07_special100_v1": 9.999000099990002e-05,
+          "subj08_special100_v1": 0.00029997000299970003
+        },
+        "conv2_2": {
+          "subj01_special100_v1": 9.999000099990002e-05,
+          "subj02_special100_v1": 0.00019998000199980003,
+          "subj03_special100_v1": 9.999000099990002e-05,
+          "subj04_special100_v1": 9.999000099990002e-05,
+          "subj05_special100_v1": 0.0026997300269973002,
+          "subj06_special100_v1": 0.017198280171982803,
+          "subj07_special100_v1": 9.999000099990002e-05,
+          "subj08_special100_v1": 0.006199380061993801
+        },
+        "conv3_1": {
+          "subj01_special100_v1": 9.999000099990002e-05,
+          "subj02_special100_v1": 9.999000099990002e-05,
+          "subj03_special100_v1": 9.999000099990002e-05,
+          "subj04_special100_v1": 9.999000099990002e-05,
+          "subj05_special100_v1": 0.00029997000299970003,
+          "subj06_special100_v1": 0.0007999200079992001,
+          "subj07_special100_v1": 9.999000099990002e-05,
+          "subj08_special100_v1": 0.0004999500049995
+        },
+        "conv3_2": {
+          "subj01_special100_v1": 9.999000099990002e-05,
+          "subj02_special100_v1": 9.999000099990002e-05,
+          "subj03_special100_v1": 9.999000099990002e-05,
+          "subj04_special100_v1": 9.999000099990002e-05,
+          "subj05_special100_v1": 0.0030996900309969004,
+          "subj06_special100_v1": 0.006899310068993101,
+          "subj07_special100_v1": 9.999000099990002e-05,
+          "subj08_special100_v1": 0.0038996100389961006
+        },
+        "conv3_3": {
+          "subj01_special100_v1": 0.001999800019998,
+          "subj02_special100_v1": 0.0058994100589941,
+          "subj03_special100_v1": 0.0638936106389361,
+          "subj04_special100_v1": 0.0051994800519948,
+          "subj05_special100_v1": 0.19118088191180882,
+          "subj06_special100_v1": 0.37396260373962603,
+          "subj07_special100_v1": 0.0021997800219978004,
+          "subj08_special100_v1": 0.21437856214378562
+        },
+        "conv4_1": {
+          "subj01_special100_v1": 0.0004999500049995,
+          "subj02_special100_v1": 0.00029997000299970003,
+          "subj03_special100_v1": 0.015198480151984802,
+          "subj04_special100_v1": 0.0015998400159984002,
+          "subj05_special100_v1": 0.020997900209979003,
+          "subj06_special100_v1": 0.09249075092490751,
+          "subj07_special100_v1": 9.999000099990002e-05,
+          "subj08_special100_v1": 0.0684931506849315
+        },
+        "conv4_2": {
+          "subj01_special100_v1": 0.026297370262973702,
+          "subj02_special100_v1": 0.0110988901109889,
+          "subj03_special100_v1": 0.22557744225577442,
+          "subj04_special100_v1": 0.038696130386961305,
+          "subj05_special100_v1": 0.1790820917908209,
+          "subj06_special100_v1": 0.41515848415158485,
+          "subj07_special100_v1": 0.0053994600539946005,
+          "subj08_special100_v1": 0.2960703929607039
+        },
+        "conv4_3": {
+          "subj01_special100_v1": 0.11958804119588042,
+          "subj02_special100_v1": 0.08899110088991101,
+          "subj03_special100_v1": 0.33186681331866813,
+          "subj04_special100_v1": 0.1484851514848515,
+          "subj05_special100_v1": 0.5371462853714628,
+          "subj06_special100_v1": 0.5675432456754325,
+          "subj07_special100_v1": 0.017198280171982803,
+          "subj08_special100_v1": 0.5352464753524647
+        },
+        "conv5_1": {
+          "subj01_special100_v1": 0.13958604139586042,
+          "subj02_special100_v1": 0.08339166083391661,
+          "subj03_special100_v1": 0.1434856514348565,
+          "subj04_special100_v1": 0.0943905609439056,
+          "subj05_special100_v1": 0.1740825917408259,
+          "subj06_special100_v1": 0.43525647435256476,
+          "subj07_special100_v1": 0.010198980101989802,
+          "subj08_special100_v1": 0.2802719728027197
+        },
+        "conv5_2": {
+          "subj01_special100_v1": 0.39336066393360664,
+          "subj02_special100_v1": 0.2936706329367063,
+          "subj03_special100_v1": 0.23227677232276772,
+          "subj04_special100_v1": 0.23967603239676033,
+          "subj05_special100_v1": 0.22287771222877711,
+          "subj06_special100_v1": 0.6304369563043696,
+          "subj07_special100_v1": 0.04229577042295771,
+          "subj08_special100_v1": 0.5403459654034597
+        },
+        "conv5_3": {
+          "subj01_special100_v1": 0.2595740425957404,
+          "subj02_special100_v1": 0.16518348165183483,
+          "subj03_special100_v1": 0.1254874512548745,
+          "subj04_special100_v1": 0.17488251174882513,
+          "subj05_special100_v1": 0.2151784821517848,
+          "subj06_special100_v1": 0.5886411358864113,
+          "subj07_special100_v1": 0.0108989101089891,
+          "subj08_special100_v1": 0.5372462753724627
+        }
+      },
+      "per_layer_family_wise_adjusted_p_value_by_subject": {
+        "conv1_1": {
+          "subj01_special100_v1": 0.0029997000299970002,
+          "subj02_special100_v1": 0.018098190180981903,
+          "subj03_special100_v1": 0.0165983401659834,
+          "subj04_special100_v1": 0.000999900009999,
+          "subj05_special100_v1": 0.009499050094990502,
+          "subj06_special100_v1": 0.08599140085991401,
+          "subj07_special100_v1": 0.005099490050994901,
+          "subj08_special100_v1": 0.16378362163783622
+        },
+        "conv1_2": {
+          "subj01_special100_v1": 0.1321867813218678,
+          "subj02_special100_v1": 0.22027797220277973,
+          "subj03_special100_v1": 0.33926607339266074,
+          "subj04_special100_v1": 0.05629437056294371,
+          "subj05_special100_v1": 0.5683431656834317,
+          "subj06_special100_v1": 0.5172482751724827,
+          "subj07_special100_v1": 0.09299070092990701,
+          "subj08_special100_v1": 0.7419258074192581
+        },
+        "conv2_1": {
+          "subj01_special100_v1": 9.999000099990002e-05,
+          "subj02_special100_v1": 9.999000099990002e-05,
+          "subj03_special100_v1": 9.999000099990002e-05,
+          "subj04_special100_v1": 9.999000099990002e-05,
+          "subj05_special100_v1": 0.0007999200079992001,
+          "subj06_special100_v1": 0.0016998300169983002,
+          "subj07_special100_v1": 9.999000099990002e-05,
+          "subj08_special100_v1": 0.0010998900109989002
+        },
+        "conv2_2": {
+          "subj01_special100_v1": 0.0007999200079992001,
+          "subj02_special100_v1": 0.0086991300869913,
+          "subj03_special100_v1": 0.0112988701129887,
+          "subj04_special100_v1": 0.006299370062993701,
+          "subj05_special100_v1": 0.0938906109389061,
+          "subj06_special100_v1": 0.2263773622637736,
+          "subj07_special100_v1": 0.006799320067993201,
+          "subj08_special100_v1": 0.13858614138586142
+        },
+        "conv3_1": {
+          "subj01_special100_v1": 9.999000099990002e-05,
+          "subj02_special100_v1": 9.999000099990002e-05,
+          "subj03_special100_v1": 0.00019998000199980003,
+          "subj04_special100_v1": 9.999000099990002e-05,
+          "subj05_special100_v1": 0.0018998100189981002,
+          "subj06_special100_v1": 0.0093990600939906,
+          "subj07_special100_v1": 9.999000099990002e-05,
+          "subj08_special100_v1": 0.004199580041995801
+        },
+        "conv3_2": {
+          "subj01_special100_v1": 0.0008999100089991,
+          "subj02_special100_v1": 0.0004999500049995,
+          "subj03_special100_v1": 0.017798220177982202,
+          "subj04_special100_v1": 0.0013998600139986002,
+          "subj05_special100_v1": 0.06379362063793621,
+          "subj06_special100_v1": 0.11288871112888711,
+          "subj07_special100_v1": 0.0007999200079992001,
+          "subj08_special100_v1": 0.08099190080991901
+        },
+        "conv3_3": {
+          "subj01_special100_v1": 0.1040895910408959,
+          "subj02_special100_v1": 0.17328267173282672,
+          "subj03_special100_v1": 0.43785621437856215,
+          "subj04_special100_v1": 0.15608439156084392,
+          "subj05_special100_v1": 0.6706329367063294,
+          "subj06_special100_v1": 0.8338166183381662,
+          "subj07_special100_v1": 0.10628937106289371,
+          "subj08_special100_v1": 0.700929907009299
+        },
+        "conv4_1": {
+          "subj01_special100_v1": 0.018698130186981302,
+          "subj02_special100_v1": 0.011498850114988501,
+          "subj03_special100_v1": 0.14358564143585642,
+          "subj04_special100_v1": 0.0364963503649635,
+          "subj05_special100_v1": 0.1625837416258374,
+          "subj06_special100_v1": 0.41625837416258377,
+          "subj07_special100_v1": 0.007599240075992401,
+          "subj08_special100_v1": 0.35366463353664634
+        },
+        "conv4_2": {
+          "subj01_special100_v1": 0.21077892210778923,
+          "subj02_special100_v1": 0.1371862813718628,
+          "subj03_special100_v1": 0.6504349565043496,
+          "subj04_special100_v1": 0.2521747825217478,
+          "subj05_special100_v1": 0.587041295870413,
+          "subj06_special100_v1": 0.8504149585041496,
+          "subj07_special100_v1": 0.0831916808319168,
+          "subj08_special100_v1": 0.7457254274572542
+        },
+        "conv4_3": {
+          "subj01_special100_v1": 0.49735026497350265,
+          "subj02_special100_v1": 0.4340565943405659,
+          "subj03_special100_v1": 0.7845215478452154,
+          "subj04_special100_v1": 0.5592440755924407,
+          "subj05_special100_v1": 0.9242075792420757,
+          "subj06_special100_v1": 0.9348065193480652,
+          "subj07_special100_v1": 0.1800819918008199,
+          "subj08_special100_v1": 0.9198080191980802
+        },
+        "conv5_1": {
+          "subj01_special100_v1": 0.49155084491550843,
+          "subj02_special100_v1": 0.37536246375362464,
+          "subj03_special100_v1": 0.49465053494650535,
+          "subj04_special100_v1": 0.39866013398660133,
+          "subj05_special100_v1": 0.5606439356064393,
+          "subj06_special100_v1": 0.8612138786121388,
+          "subj07_special100_v1": 0.09809019098090191,
+          "subj08_special100_v1": 0.7195280471952805
+        },
+        "conv5_2": {
+          "subj01_special100_v1": 0.8325167483251675,
+          "subj02_special100_v1": 0.7265273472652735,
+          "subj03_special100_v1": 0.6387361263873612,
+          "subj04_special100_v1": 0.661033896610339,
+          "subj05_special100_v1": 0.6299370062993701,
+          "subj06_special100_v1": 0.9602039796020398,
+          "subj07_special100_v1": 0.23057694230576942,
+          "subj08_special100_v1": 0.9226077392260774
+        },
+        "conv5_3": {
+          "subj01_special100_v1": 0.7266273372662734,
+          "subj02_special100_v1": 0.6107389261073892,
+          "subj03_special100_v1": 0.5282471752824718,
+          "subj04_special100_v1": 0.6251374862513749,
+          "subj05_special100_v1": 0.6646335366463354,
+          "subj06_special100_v1": 0.938906109389061,
+          "subj07_special100_v1": 0.16668333166683333,
+          "subj08_special100_v1": 0.9177082291770823
+        }
+      }
+    },
+    "note": "Cross-subject summary of per-subject control scores. Untrained weights are a negative control only; permutation p-values are one-sided."
+  }
+}

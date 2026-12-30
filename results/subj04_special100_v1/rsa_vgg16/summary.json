@@ -1,0 +1,488 @@
+{
+  "n_images": 100,
+  "n_pairs": 4950,
+  "n_layers": 13,
+  "brain_matrix": "processed/subj04_special100_v1/fmri_v1.npy",
+  "stimulus_source": "https://natural-scenes-dataset.s3.amazonaws.com/nsddata_stimuli/stimuli/nsd/nsd_stimuli.hdf5",
+  "stimulus_cache": "raw/stimuli/nsd",
+  "model": "torchvision.models.vgg16",
+  "weights": "local torchvision VGG16 checkpoint: raw/models/vgg16-397923af.pth",
+  "weights_sha256": "397923af8e79cdbb6a7127f12361acd7a2f83e06b05044ddf496e83de57a5bf0",
+  "preprocessing": "torchvision VGG16_Weights.IMAGENET1K_V1.transforms()",
+  "activation": "post-ReLU convolution stage",
+  "spatial_pooling": "adaptive average pool 7x7",
+  "distance": "1 - Pearson correlation across features per image pair",
+  "comparison": "Spearman rho of RDM upper triangles, diagonal excluded",
+  "v1_noise_ceiling": {
+    "single_repetition_pair_rhos": [
+      0.25681175688978286,
+      0.17803958715706553,
+      0.30539249259337625
+    ],
+    "mean_single_repetition_rho": 0.24674794554674154,
+    "three_repetition_reliability_estimate": 0.49564504399020826,
+    "approximate_model_correlation_ceiling": 0.7040206275317565,
+    "interpretation": "Exploratory Spearman-Brown extrapolation from equal-length single-presentation RDM rank correlations to three averaged repetitions; assumes independent, exchangeable additive noise in RDM ranks. Not a measured or strict maximum model correlation."
+  },
+  "best_layer": {
+    "layer": "conv2_1",
+    "spearman_rho": 0.3069107413437803
+  },
+  "scores": [
+    {
+      "layer": "conv1_1",
+      "spearman_rho": 0.2163438705875377
+    },
+    {
+      "layer": "conv1_2",
+      "spearman_rho": 0.13017723661303504
+    },
+    {
+      "layer": "conv2_1",
+      "spearman_rho": 0.3069107413437803
+    },
+    {
+      "layer": "conv2_2",
+      "spearman_rho": 0.18682212416494662
+    },
+    {
+      "layer": "conv3_1",
+      "spearman_rho": 0.2985656275007646
+    },
+    {
+      "layer": "conv3_2",
+      "spearman_rho": 0.20643649406806414
+    },
+    {
+      "layer": "conv3_3",
+      "spearman_rho": 0.10015058642373825
+    },
+    {
+      "layer": "conv4_1",
+      "spearman_rho": 0.14174194388698458
+    },
+    {
+      "layer": "conv4_2",
+      "spearman_rho": 0.08298367380787934
+    },
+    {
+      "layer": "conv4_3",
+      "spearman_rho": 0.045512455773038966
+    },
+    {
+      "layer": "conv5_1",
+      "spearman_rho": 0.06340526590824129
+    },
+    {
+      "layer": "conv5_2",
+      "spearman_rho": 0.03431162214658644
+    },
+    {
+      "layer": "conv5_3",
+      "spearman_rho": 0.03830767753290515
+    }
+  ],
+  "paired_image_bootstrap_difference": {
+    "lower": -0.07103480355401427,
+    "upper": 0.07568768207887577,
+    "interval": [
+      -0.07103480355401427,
+      0.07568768207887577
+    ],
+    "seed": 20261212,
+    "replicates": 2000,
+    "observed_difference": 0.008345113843015728,
+    "method": "95% percentile paired image bootstrap; one image resample shared by both layers per replicate; duplicate self-pairs excluded",
+    "caveat": "Exploratory, fixed-layer, single-subject interval for rho_a - rho_b; not independent pair samples.",
+    "better_layer": "conv2_1",
+    "worse_layer": "conv3_1"
+  },
+  "caveat": "One subject/ROI; layer selection and pooling can affect rankings. Image pairs are not independent samples.",
+  "controls": {
+    "image_ids_sha256": "fae35cb16c49bb262a0213f8bc7bd2cf9df2c4b0c5e258a6ce11faf7146bee91",
+    "n_images": 100,
+    "spatial_pooling": "adaptive average pool 7x7",
+    "weights_sha256": "397923af8e79cdbb6a7127f12361acd7a2f83e06b05044ddf496e83de57a5bf0",
+    "stimulus_source": "https://natural-scenes-dataset.s3.amazonaws.com/nsddata_stimuli/stimuli/nsd/nsd_stimuli.hdf5",
+    "untrained_weights": {
+      "control_only": true,
+      "seeds": [
+        0,
+        1,
+        2
+      ],
+      "n_seeds": 3,
+      "initialization": "torch.manual_seed(seed) before torchvision.models.vgg16(weights=None); same architecture, preprocessing, pooling and RDM metric as reported model",
+      "per_layer": {
+        "conv1_1": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.13331697418563984
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.13764428068597456
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.05169645030286555
+            }
+          ],
+          "mean_rho": 0.10755256839149331,
+          "min_rho": 0.05169645030286555,
+          "max_rho": 0.13764428068597456,
+          "range_rho": 0.08594783038310902
+        },
+        "conv1_2": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.12827229488409234
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.1982053898825932
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.11540160626464847
+            }
+          ],
+          "mean_rho": 0.14729309701044466,
+          "min_rho": 0.11540160626464847,
+          "max_rho": 0.1982053898825932,
+          "range_rho": 0.08280378361794473
+        },
+        "conv2_1": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.16908026490759906
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.2240014309498502
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.20021326255643906
+            }
+          ],
+          "mean_rho": 0.19776498613796276,
+          "min_rho": 0.16908026490759906,
+          "max_rho": 0.2240014309498502,
+          "range_rho": 0.05492116604225114
+        },
+        "conv2_2": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.18871183873938732
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.19570933863426
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.20880827192113724
+            }
+          ],
+          "mean_rho": 0.1977431497649282,
+          "min_rho": 0.18871183873938732,
+          "max_rho": 0.20880827192113724,
+          "range_rho": 0.020096433181749918
+        },
+        "conv3_1": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.18353715933343379
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.2035630229020814
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.22606440661855368
+            }
+          ],
+          "mean_rho": 0.20438819628468963,
+          "min_rho": 0.18353715933343379,
+          "max_rho": 0.22606440661855368,
+          "range_rho": 0.04252724728511989
+        },
+        "conv3_2": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.1910492809634468
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.19098601880000904
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.1889239460345607
+            }
+          ],
+          "mean_rho": 0.19031974859933887,
+          "min_rho": 0.1889239460345607,
+          "max_rho": 0.1910492809634468,
+          "range_rho": 0.0021253349288861134
+        },
+        "conv3_3": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.16077575711670172
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.1925228954585413
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.1816738227192273
+            }
+          ],
+          "mean_rho": 0.1783241584314901,
+          "min_rho": 0.16077575711670172,
+          "max_rho": 0.1925228954585413,
+          "range_rho": 0.031747138341839565
+        },
+        "conv4_1": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.15964004359248615
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.2536492992868048
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.2187799118879183
+            }
+          ],
+          "mean_rho": 0.21068975158906977,
+          "min_rho": 0.15964004359248615,
+          "max_rho": 0.2536492992868048,
+          "range_rho": 0.09400925569431864
+        },
+        "conv4_2": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.1543685743559413
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.24023718087176157
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.1914255154432238
+            }
+          ],
+          "mean_rho": 0.19534375689030892,
+          "min_rho": 0.1543685743559413,
+          "max_rho": 0.24023718087176157,
+          "range_rho": 0.08586860651582026
+        },
+        "conv4_3": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.14965839238633052
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.22786551957229115
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.19193254117393566
+            }
+          ],
+          "mean_rho": 0.18981881771085243,
+          "min_rho": 0.14965839238633052,
+          "max_rho": 0.22786551957229115,
+          "range_rho": 0.07820712718596062
+        },
+        "conv5_1": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.1424441139197356
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.2631934777480051
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.20539425191370117
+            }
+          ],
+          "mean_rho": 0.20367728119381398,
+          "min_rho": 0.1424441139197356,
+          "max_rho": 0.2631934777480051,
+          "range_rho": 0.12074936382826951
+        },
+        "conv5_2": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.1524795208379149
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.2572895705887226
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.1880361817488688
+            }
+          ],
+          "mean_rho": 0.19926842439183545,
+          "min_rho": 0.1524795208379149,
+          "max_rho": 0.2572895705887226,
+          "range_rho": 0.10481004975080768
+        },
+        "conv5_3": {
+          "seed_rhos": [
+            {
+              "seed": 0,
+              "spearman_rho": 0.15005035498253266
+            },
+            {
+              "seed": 1,
+              "spearman_rho": 0.2521550861676054
+            },
+            {
+              "seed": 2,
+              "spearman_rho": 0.1829803207984469
+            }
+          ],
+          "mean_rho": 0.19506192064952832,
+          "min_rho": 0.15005035498253266,
+          "max_rho": 0.2521550861676054,
+          "range_rho": 0.10210473118507274
+        }
+      }
+    },
+    "low_level_baselines": {
+      "pixel_grayscale_64": {
+        "spearman_rho": 0.03466688737970537,
+        "description": "Grayscale images resized to 64x64; flattened pixel vectors; same 1 - Pearson correlation RDM definition.",
+        "preprocessing": "PIL convert('L'); bilinear resize to 64x64"
+      },
+      "gabor_energy_7x7": {
+        "spearman_rho": 0.15539672967347176,
+        "description": "Quadrature Gabor-filter energy pooled on a 7x7 adaptive average grid; same 1 - Pearson correlation RDM definition.",
+        "parameters": {
+          "orientations_degrees": [
+            0.0,
+            45.0,
+            90.0,
+            135.0
+          ],
+          "wavelengths_pixels": [
+            4.0,
+            8.0,
+            16.0
+          ],
+          "sigma_ratio": 0.56,
+          "aspect_gamma": 0.5,
+          "pooling": "adaptive average pool 7x7",
+          "grayscale": "PIL convert('L') at native resolution",
+          "quadrature": "sqrt(even^2 + odd^2)"
+        }
+      }
+    },
+    "permutation_test": {
+      "n_permutations": 10000,
+      "seed": 20261212,
+      "alternative": "greater",
+      "per_layer": {
+        "conv1_1": {
+          "observed_rho": 0.21634387058753776,
+          "permutation_p_value": 0.0008999100089991,
+          "family_wise_adjusted_p_value": 0.000999900009999
+        },
+        "conv1_2": {
+          "observed_rho": 0.13017723661303512,
+          "permutation_p_value": 0.001999800019998,
+          "family_wise_adjusted_p_value": 0.05629437056294371
+        },
+        "conv2_1": {
+          "observed_rho": 0.30691074134378044,
+          "permutation_p_value": 9.999000099990002e-05,
+          "family_wise_adjusted_p_value": 9.999000099990002e-05
+        },
+        "conv2_2": {
+          "observed_rho": 0.1868221241649467,
+          "permutation_p_value": 9.999000099990002e-05,
+          "family_wise_adjusted_p_value": 0.006299370062993701
+        },
+        "conv3_1": {
+          "observed_rho": 0.2985656275007646,
+          "permutation_p_value": 9.999000099990002e-05,
+          "family_wise_adjusted_p_value": 9.999000099990002e-05
+        },
+        "conv3_2": {
+          "observed_rho": 0.2064364940680642,
+          "permutation_p_value": 9.999000099990002e-05,
+          "family_wise_adjusted_p_value": 0.0013998600139986002
+        },
+        "conv3_3": {
+          "observed_rho": 0.1001505864237383,
+          "permutation_p_value": 0.0051994800519948,
+          "family_wise_adjusted_p_value": 0.15608439156084392
+        },
+        "conv4_1": {
+          "observed_rho": 0.14174194388698452,
+          "permutation_p_value": 0.0015998400159984002,
+          "family_wise_adjusted_p_value": 0.0364963503649635
+        },
+        "conv4_2": {
+          "observed_rho": 0.08298367380787935,
+          "permutation_p_value": 0.038696130386961305,
+          "family_wise_adjusted_p_value": 0.2521747825217478
+        },
+        "conv4_3": {
+          "observed_rho": 0.04551245577303897,
+          "permutation_p_value": 0.1484851514848515,
+          "family_wise_adjusted_p_value": 0.5592440755924407
+        },
+        "conv5_1": {
+          "observed_rho": 0.06340526590824129,
+          "permutation_p_value": 0.0943905609439056,
+          "family_wise_adjusted_p_value": 0.39866013398660133
+        },
+        "conv5_2": {
+          "observed_rho": 0.034311622146586444,
+          "permutation_p_value": 0.23967603239676033,
+          "family_wise_adjusted_p_value": 0.661033896610339
+        },
+        "conv5_3": {
+          "observed_rho": 0.038307677532905156,
+          "permutation_p_value": 0.17488251174882513,
+          "family_wise_adjusted_p_value": 0.6251374862513749
+        }
+      },
+      "family_wise": {
+        "method": "max statistic across the 13 VGG16 layers; shared V1 label permutation per draw; one-sided",
+        "observed_max_rho": 0.30691074134378044,
+        "best_layer": "conv2_1",
+        "p_value": 9.999000099990002e-05
+      }
+    },
+    "note": "Untrained weights are a labeled negative control only and are never the reported model. Permutation p-values are one-sided and assume exchangeable image labels under the null."
+  }
+}

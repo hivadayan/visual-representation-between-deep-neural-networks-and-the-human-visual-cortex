@@ -1,8 +1,7 @@
 """End-to-end output writing on a small synthetic dataset.
 
-These tests execute the real output functions - not a reimplementation - with
-4 images x 3 repetitions across several sessions and known voxel values, then
-read every saved file back and check that arrays and metadata agree row by row.
+The fixture has 4 images, 3 repetitions and known voxel values. Tests check
+the saved arrays and metadata row by row.
 """
 
 from __future__ import annotations
@@ -114,11 +113,14 @@ def test_full_run_outputs_are_row_aligned(cfg, stim_info):
     assert meta["image_index"].tolist() == list(range(len(IDS)))
     assert (meta["n_reps"] == 3).all()
 
-    # A spot check that row i really is the mean of image i's three trials.
     np.testing.assert_allclose(saved[1], trial_data[3:6].mean(axis=0))
 
     report = json.loads(cfg.validation_report_json.read_text())
     assert report["published"] is True
+    checks = report["checks"]
+    assert checks
+    assert all(c["name"] and c["status"] in {"pass", "fail", "skip"} for c in checks)
+    assert sum(report["summary"].values()) == len(checks)
 
 
 def test_restricted_run_keeps_trial_rows(cfg, stim_info):
